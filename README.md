@@ -73,3 +73,7 @@ JECH Enterprise starts the `claude` program you installed and signed in to. It n
 | `npm run typecheck` | Checks types |
 | `npm run proof` | Checks that Claude Code still works the way this app needs (uses a little of your plan) |
 | `npm run trial` | One real goal from start to finish on a throwaway project (uses some of your plan). Add `-- --mission` for a small Autopilot mission |
+
+## License
+
+[MIT](LICENSE). The pixel art is drawn in code and covered by the same license.
