@@ -35,7 +35,7 @@ Every floor has a core team: Morgan plans, Robin and Sam build, Quinn reviews. Y
 
 - **Makers** (test engineer, bug hunter, designer, documentation writer) change files in their own work folder. Their work is tested and reviewed like everyone else's.
 - **Advisers** (alignment lead, code quality reviewer, security reviewer, user experience reviewer) only read. Their advice reaches Morgan and your approval card, and never blocks a merge.
-- **Contractors** are brought in by Morgan for a skill nobody has, or when a task has failed twice. You approve each one, except on Autopilot, where only the number you allowed in advance can start. They leave when their tasks end, and you can offer them a full-time job.
+- **Contractors** are brought in by Morgan, without being asked, for work where a mistake could get past the tests and Quinn, such as translations, encryption or legal text, or when a task has failed twice. The plan says why. You approve each one, except on Autopilot, where only the number you allowed in advance can start. They leave when their tasks end, and you can offer them a full-time job.
 
 Employees belong to the company and can work on several floors, with separate notes on each project. They are the same Claude with a focused job description, and they only use your plan while they work. Nobody hired can hire others, approve work, reach main or get more access than Robin and Sam.
 

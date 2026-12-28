@@ -39,6 +39,7 @@ function Card({ a, s, showDiff, showTask }: { a: ApprovalRow; s: OpenState; show
     const plan = tasks.filter((t) => t.status === "proposed"), contractors: Contractor[] = p.contractors ?? [];
     return card(`${a.actor}'s plan`, <>
     <p>{p.summary}</p>
+    {p.staffing && <p><b>Who does it:</b> {p.staffing}</p>}
     <ol>{plan.map((t) => <li key={t.id}><b>{t.title}</b><br />{t.done_when}
       {(t.assignee || t.check_with.length > 0) && <ul className="tm-with">
         {t.assignee && <li><Portrait name={t.assignee} /><span>Built by <b>{withJob(s, t.assignee)}</b></span></li>}

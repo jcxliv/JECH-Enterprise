@@ -16,10 +16,14 @@ export interface Team { makers: Employee[]; advisers: Employee[]; contractors: n
 function teamText({ makers, advisers, contractors }: Team): string {
   const own = { asked: "", milestone: " Already looks at every finished goal without being asked.", finish: " Already looks before a mission ends without being asked." };
   const line = (e: Employee) => `- ${e.name}, ${e.title}.${own[e.runs]} ${e.brief.replace(/\s+/g, " ").slice(0, 220)}`;
-  return `Your builders ${BUILDERS.join(" and ")} take any task you do not assign.`
-    + (makers.length ? `\nSpecialists who can take tasks. Set assign_to to their name only when the task is really their specialty:\n${makers.map(line).join("\n")}` : "")
-    + (advisers.length ? `\nAdvisers, who only read and give an opinion. Each use costs the owner some of their plan, so most tasks need none. Put a name in a task's check_with only when the change touches their specialty, or call ask_adviser when a plan depends on it:\n${advisers.map(line).join("\n")}` : "")
-    + (contractors > 0 ? `\nIf a task needs a skill nobody here has, you may add up to ${contractors} contractor${contractors === 1 ? "" : "s"} to the plan and set assign_to to their title. They leave when their tasks end. Most plans need none.` : "");
+  const all = [`Decide who does each part, as a good manager would. ${BUILDERS.join(" and ")} are strong all-round programmers and take every task you do not assign: features, fixes, styling and ordinary tests.
+For each part of the work ask: could a mistake here get past the tests and ${REVIEWER}, because noticing it takes knowledge outside ordinary programming? If so, it needs someone who works to that standard, as a task of its own.`];
+  if (makers.length) all.push(`Specialists here who can take tasks. When a part is their specialty, set assign_to to their name:\n${makers.map(line).join("\n")}`);
+  if (advisers.length) all.push(`Advisers here, who only read and give an opinion. Each use costs the owner some of their plan. Put a name in a task's check_with when the change touches their specialty, or call ask_adviser when a plan depends on it:\n${advisers.map(line).join("\n")}`);
+  all.push(contractors > 0
+    ? `When a part needs such knowledge and nobody here has that specialty, bring in a contractor for it, at most ${contractors}, and set assign_to to their title. Do this without being asked: the owner relies on you to notice, and approves every contractor before they start. Typical reasons: wording people will read in another language, encryption and passwords, legal, medical or financial content, or moving data that cannot be recreated. Not reasons: a feature being big, unfamiliar or fiddly, or wanting it done faster. A contractor's brief says what a good result looks like in their field and which mistakes to look for.`
+    : "No contractors can be brought in for this work. If a part really needs knowledge nobody here has, say so in staffing.");
+  return all.join("\n");
 }
 
 export function managerInstructions(floor: FloorRow, team: Team): string {

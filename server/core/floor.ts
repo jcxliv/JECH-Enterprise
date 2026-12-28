@@ -308,7 +308,8 @@ export class Floor {
         inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" } }, required: ["tool_name"] },
         run: (i, c) => c.floor.permission(c, i.tool_name, i.input ?? {}) },
       { name: "propose_plan", description: "Send the owner a plan to approve.", allowed: (c) => c.role === "manager" && c.goalId !== null,
-        inputSchema: object({ summary: text("One or two sentences on the approach"), tasks: { type: "array", items: object({
+        inputSchema: object({ summary: text("One or two sentences on the approach"),
+          staffing: text("One or two plain sentences to the owner on who does the work and why, including why you did or did not bring someone in"), tasks: { type: "array", items: object({
           key: text("Short unique name, e.g. login-form"), title: text("A few words"), description: text("What to do, with files and decisions"),
           done_when: text("Checkable finish condition"), depends_on: { type: "array", items: { type: "string" }, description: "Keys of tasks that must finish first" },
           assign_to: text("A specialist's name, or a contractor's title from this plan. Leave out for the usual builders"),
@@ -367,7 +368,7 @@ export class Floor {
     const goal = this.store.goal(c.goalId!);
     if (goal.status !== "planning") throw new Error("no plan is needed right now");
     const tasks = validatePlan(input.tasks);
-    const summary = String(input.summary ?? "");
+    const summary = String(input.summary ?? ""), staffing = String(input.staffing ?? "").trim().slice(0, 600);
     const mission = goal.mission_id === null ? null : this.store.mission(goal.mission_id);
     if (mission) {
       const left = this.tasksLeft(mission);
@@ -379,11 +380,11 @@ export class Floor {
     this.store.updateGoal(goal.id, { status: "awaiting_plan", summary });
     c.outcome.planned = true;
     if (goal.mode === "autopilot") {
-      this.log(c.name, "plan", `Next milestone: ${this.store.goal(goal.id).text}. ${tasks.length} task${tasks.length === 1 ? "" : "s"}: ${summary}`);
+      this.log(c.name, "plan", `Next milestone: ${this.store.goal(goal.id).text}. ${tasks.length} task${tasks.length === 1 ? "" : "s"}: ${summary}${staffing ? ` ${staffing}` : ""}`);
       this.approvePlan(goal.id);
       return "The plan is accepted and the builders are starting. End your turn.";
     }
-    this.store.addApproval({ floor_id: this.id, goal_id: goal.id, kind: "plan", actor: c.name, payload: { summary, count: tasks.length, contractors: contractors.map(({ name, title, brief, why }) => ({ name, title, brief, why })) } });
+    this.store.addApproval({ floor_id: this.id, goal_id: goal.id, kind: "plan", actor: c.name, payload: { summary, staffing, count: tasks.length, contractors: contractors.map(({ name, title, brief, why }) => ({ name, title, brief, why })) } });
     this.log(c.name, "plan", `Proposed ${tasks.length} task${tasks.length === 1 ? "" : "s"}: ${summary}`);
     return "The owner has your plan. End your turn.";
   }

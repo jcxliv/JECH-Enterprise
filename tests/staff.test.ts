@@ -92,12 +92,13 @@ test("someone with nothing to do is never started", async (t) => {
 test("a plan can bring in a contractor, who starts only after approval and leaves when done", async (t) => {
   let who = "", offered = "";
   const { floor, store, company, view } = await staffed(t, crew({
-    manager: async (m) => { offered = m.options.instructions!; const r = await m.call("propose_plan", { summary: "s", contractors: [contract], tasks: [{ ...task("a"), assign_to: "Database expert" }] }); assert.equal(r.error, false, r.text); },
+    manager: async (m) => { offered = m.options.instructions!; const r = await m.call("propose_plan", { summary: "s", staffing: "I need someone who knows databases.", contractors: [contract], tasks: [{ ...task("a"), assign_to: "Database expert" }] }); assert.equal(r.error, false, r.text); },
     builder: async (b) => { who = nameOf(b); assert.match(b.options.instructions!, /move data safely/); return build(b, { learned: "should not be kept" }); },
   }));
   await floor.startGoal("x");
   const plan = await waitFor(store, floor, "plan");
-  assert.match(offered, /up to 3 contractors/);
+  assert.match(offered, /bring in a contractor for it, at most 3[\s\S]*without being asked/);
+  assert.equal(plan.payload.staffing, "I need someone who knows databases.");
   const [c] = plan.payload.contractors;
   assert.equal(c.why, contract.why);
   assert.equal(floor.agents.length, 4, "nobody arrives before the owner agrees");
