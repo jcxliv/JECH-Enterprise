@@ -1,4 +1,5 @@
 import type { OpenState, TaskRow } from "../api.ts";
+import { jobsOf } from "../building/kind.tsx";
 import { Icon } from "../game/Art.tsx";
 import { Portrait } from "../game/Portrait.tsx";
 import { names } from "../project/words.ts";
@@ -11,6 +12,8 @@ const columns: { title: string; has: TaskRow["status"][] }[] = [
   { title: "Needs you", has: ["blocked"] }, { title: "Done", has: ["done", "cancelled"] },
 ];
 const stage: Partial<Record<TaskRow["status"], string>> = { proposed: "Not approved yet", testing: "Running tests", reviewing: "In review", merging: "Combining", cancelled: "Dropped" };
+/** What checking means depends on the floor: tests, an editor, or someone who opens every source. */
+const stageOf = (s: OpenState, status: TaskRow["status"]) => (status === "testing" && s.floor.checks !== "tests" ? s.floor.checks === "sources" ? "Checking the source list" : "Checking" : status === "reviewing" && s.floor.checks === "sources" ? "Opening every source" : stage[status]);
 const icon: Partial<Record<TaskRow["status"], BubbleKind>> = { building: "writing", testing: "running", reviewing: "reviewing", merging: "running", blocked: "waiting", done: "done" };
 
 /** Who a task is with, or who it is meant for before anyone starts. */
@@ -25,7 +28,7 @@ export function Board({ s, tasks, showDiff, asking = [] }: { s: OpenState; tasks
   return (
     <section className="board frame" aria-label="Task board">{columns.map((c) => {
       const list = tasks.filter((t) => c.has.includes(t.status));
-      return <div key={c.title} className={list.length ? "" : "none"}><h3>{c.title} <span>{list.length}</span></h3>{list.map((t) => {
+      return <div key={c.title} className={list.length ? "" : "none"}><h3>{c.title === "Building" ? jobsOf(s.floor.kind).building : c.title} <span>{list.length}</span></h3>{list.map((t) => {
         const who = whoFor(s, t), wait = holdup(s, t), first = after(t, tasks), looked = s.advice.filter((a) => a.trigger === "scout" && a.task_id === t.id && a.status === "done");
         const kind = wait === "waiting for a turn" ? "turn" : icon[t.status];
         return (
@@ -33,7 +36,7 @@ export function Board({ s, tasks, showDiff, asking = [] }: { s: OpenState; tasks
             <summary>
               <span className="pin" aria-hidden />
               <strong>{t.title}</strong>
-              <small>{kind && <Icon kind={kind} zoom={1.5} />}{who && <Portrait name={who.name} />}<span>{[asking.includes(t.id) ? "Waiting for you" : wait && t.status !== "ready" ? "" : stage[t.status], who?.says, wait, t.attempts ? `try ${t.attempts + 1}` : "", t.status === "ready" && first.length ? `after ${first.join(", ")}` : ""].filter(Boolean).join(" · ")}</span></small>
+              <small>{kind && <Icon kind={kind} zoom={1.5} />}{who && <Portrait name={who.name} />}<span>{[asking.includes(t.id) ? "Waiting for you" : wait && t.status !== "ready" ? "" : stageOf(s, t.status), who?.says, wait, t.attempts ? `try ${t.attempts + 1}` : "", t.status === "ready" && first.length ? `after ${first.join(", ")}` : ""].filter(Boolean).join(" · ")}</span></small>
             </summary>
             <p>{t.description}</p><p><b>Done when:</b> {t.done_when}</p>
             {t.check_with.length > 0 && <p><b>Also checked by:</b> {names(t.check_with.map((n) => withJob(s, n)))}, before {crewOf(s).reviewer}'s review.</p>}

@@ -18,12 +18,26 @@ export function isInside(folder: string, path: string): boolean {
 const reads = new Set(["Read", "Glob", "Grep", "LS", "NotebookRead"]);
 const writes = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
+/** An ordinary page on the internet, not something on this computer or its network, and not an address used to carry data out. */
+export function publicPage(address: string): boolean {
+  let url: URL;
+  try { url = new URL(address); } catch { return false; }
+  const host = url.hostname.toLowerCase();
+  return /^https?:$/.test(url.protocol) && !url.username && !url.password && !url.port && address.length <= 700
+    && host.includes(".") && !/^[\d.]+$/.test(host) && !host.includes("[") && !/(^|\.)(localhost|local|internal|lan|home|test|invalid|onion|arpa)$/.test(host);
+}
+
 /**
  * Decides requests that Claude Code did not already allow. Commands that run
  * inside its sandbox never get here; everything else is refused or shown to
  * the owner.
  */
-export function decide(role: Role, folder: string, tool: string, input: any): Decision {
+export function decide(role: Role, folder: string, tool: string, input: any, web = false): Decision {
+  // Only on research floors, where the builders look things up and the reviewer opens their sources.
+  if (web && (role === "builder" || role === "reviewer")) {
+    if (tool === "WebSearch") return "allow";
+    if (tool === "WebFetch") return publicPage(String(input?.url ?? "")) ? "allow" : { deny: "You can only open ordinary public web pages." };
+  }
   if (reads.has(tool)) {
     return isInside(folder, input?.file_path ?? input?.path ?? ".") ? "allow" : { deny: "You can only read files in your own folder." };
   }

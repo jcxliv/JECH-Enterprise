@@ -31,7 +31,7 @@ button:disabled { opacity: .5; cursor: default; }
 button.main, .button.main { background: var(--lamp); color: #33200a; }
 button.quiet { background: none; box-shadow: none; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; padding-inline: 4px; }
 button.danger { background: #b23c30; color: #fff; }
-:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; } :is(.card, .quest, .pr-paper, .op-valerie) :focus-visible { outline-color: #6b2fa0; }
 input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--night); font-weight: 400; border: 2px solid var(--line); padding: 8px 10px; }
 textarea { resize: vertical; } ::placeholder { color: #a094bd; opacity: 1; }
 input[type=checkbox], input[type=radio] { accent-color: var(--lamp); }

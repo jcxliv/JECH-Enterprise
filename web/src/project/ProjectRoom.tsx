@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { post, type OpenState } from "../api.ts";
 import type { Overview, Version } from "../../../server/project/types.ts";
+import { Emblem } from "../game/Art.tsx";
 import { at, go as goTo } from "../place.ts";
 import { BriefLine } from "../team/Brief.tsx";
 import { useAction } from "../ui/useAction.tsx";
 import { Changes } from "./Changes.tsx";
 import { useFresh } from "./data.ts";
 import { Files } from "./Files.tsx";
+import { Publish } from "./Publish.tsx";
+import { Read, TEXTS } from "./Read.tsx";
 import { TryIt } from "./TryIt.tsx";
 import { count } from "./words.ts";
 
-const views = { changes: "What changed", try: "Try it", files: "Files" } as const;
+const views = { read: "Read", changes: "What changed", try: "Try it", files: "Files" } as const;
 type View = keyof typeof views;
 /** Where to go in the room: a view, and the change, file or version to show there. */
 export type Go = (view: View, to?: { change?: number | "waiting"; file?: string; version?: Version }) => void;
@@ -28,7 +31,7 @@ export function ProjectRoom({ s }: { s: OpenState }) {
   if (!data) return <main className="room pr-room">{error ? <p className="error" role="alert">{error}</p> : <p className="empty">Opening the project…</p>}</main>;
   const merged = data.changes.filter((c) => !c.undone).length;
   // A new project has no changes yet, so its front page says more.
-  const place = chosen ?? { view: data.changes.length || data.waiting ? "changes" : "files" } satisfies Place;
+  const texts = TEXTS[s.floor.kind], place: Place = chosen && (chosen.view !== "read" || texts) ? chosen : { view: texts ? "read" : data.changes.length || data.waiting ? "changes" : "files" };
   return (
     <main className="room pr-room">
       <section className="pr-head" aria-label="About this project">
@@ -38,12 +41,13 @@ export function ProjectRoom({ s }: { s: OpenState }) {
           <p className="pr-soft">{count(data.files, "file")}, {merged ? `${count(merged, "change")} from your team` : "no changes from your team yet"}</p>
           <BriefLine s={s} />
         </div>
-        <Folder floor={s.floor.id} path={data.folder} explorer={data.explorer} />
-        <nav className="pr-tabs" aria-label="Project views">{(Object.keys(views) as View[]).map((v) => (
-          <button key={v} aria-current={place.view === v ? "true" : undefined} onClick={() => go(v)}>{views[v]}{v === "changes" && data.waiting?.stage === "ready" && <span className="pr-dot">1 waiting</span>}</button>
+        <Folder s={s} path={/^[A-Z]:/.test(s.floor.shown) ? s.floor.shown : data.folder} explorer={data.explorer} />
+        <nav className="pr-tabs" aria-label="Project views">{(Object.keys(views) as View[]).filter((v) => (texts ? v !== "try" : v !== "read")).map((v) => (
+          <button key={v} aria-current={place.view === v ? "true" : undefined} onClick={() => go(v)}>{v === "read" ? texts!.name : views[v]}{v === (texts ? "read" : "changes") && data.waiting?.stage === "ready" && <span className="pr-dot">1 waiting</span>}</button>
         ))}</nav>
       </section>
       {error && <p className="error" role="alert">{error}</p>}
+      {place.view === "read" && <Read s={s} data={data} path={place.file ?? null} go={go} />}
       {place.view === "changes" && <Changes s={s} data={data} open={place.change ?? null} go={go} reload={load} />}
       {place.view === "try" && <TryIt s={s} want={place.version ?? "main"} go={go} />}
       {place.view === "files" && <Files s={s} path={place.file ?? null} go={go} />}
@@ -51,8 +55,8 @@ export function ProjectRoom({ s }: { s: OpenState }) {
   );
 }
 
-function Folder({ floor, path, explorer }: { floor: number; path: string; explorer: boolean }) {
-  const [copied, setCopied] = useState(false);
+function Folder({ s, path, explorer }: { s: OpenState; path: string; explorer: boolean }) {
+  const [copied, setCopied] = useState(false), [sending, setSending] = useState(false);
   const { busy, run, problem } = useAction();
   const copy = () => run(async () => { await navigator.clipboard.writeText(path); setCopied(true); setTimeout(() => setCopied(false), 2000); });
   return (
@@ -61,8 +65,10 @@ function Folder({ floor, path, explorer }: { floor: number; path: string; explor
       <code aria-labelledby="pr-folder">{path}</code>
       <div className="buttons">
         <button disabled={busy} onClick={copy}>{copied ? "Copied" : "Copy"}</button>
-        {explorer && <button disabled={busy} onClick={() => run(() => post("project/open", {}, floor))}>Open in Windows Explorer</button>}
+        {explorer && <button disabled={busy} onClick={() => run(() => post("project/open", {}, s.floor.id))}>Open in Windows Explorer</button>}
+        <button className="pr-publish" onClick={() => setSending(true)}><Emblem id="plane" zoom={1.5} />Publish to GitHub</button>
       </div>
+      {sending && <Publish s={s} close={() => setSending(false)} />}
       <span className="pr-hidden" role="status">{copied ? "Folder path copied" : ""}</span>
       {problem}
     </div>

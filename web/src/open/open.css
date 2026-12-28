@@ -1,0 +1,29 @@
+/* What a floor is for: an emblem and a name. */
+.emblem { flex: none; } .kind { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.mono { font-family: var(--mono) !important; font-size: 13.5px !important; } .lb-open code, .card code { overflow-wrap: anywhere; }
+
+/* The ways to open a floor. */
+.op-valerie { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 14px; color: #33203a; background: #fbeecb; box-shadow: inset 0 -3px 0 #e2c88f; } .op-valerie .portrait { width: 44px; height: 44px; background: #7f5f94; } .op-valerie button { --button: #6a578f; }
+.op-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; } .op-ways button { display: grid; grid-template-columns: 39px minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px; text-align: left; font-weight: 400; background: var(--panel); } .op-ways b { display: block; font: 400 20px/1.2 var(--pixel); margin-bottom: 4px; } .op-ways [aria-expanded=true] { background: var(--button); outline: 3px solid var(--lamp); outline-offset: -3px; } .op-ways [aria-expanded=true] small { color: var(--ink); }
+.lb-hires h4 { margin: 0; font-size: 15px; } .op-check legend { font-weight: 600; }
+.op-form { max-width: 780px; padding: 16px; background: #1e1637; box-shadow: inset 0 0 0 2px var(--line); } .lb-open .op-form form { max-width: none; } .op-form form > label, .op-more > label, .op-field > label { font-weight: 600; } .op-form .buttons { align-items: center; }
+
+.op-field { display: grid; gap: 10px; } .op-kind { display: grid; grid-template-columns: 39px minmax(0, 1fr); gap: 14px; align-items: center; padding: 10px 12px; background: var(--panel); } .op-kind em { font-style: normal; color: var(--soft); } .op-kind small { display: block; }
+.op-fact { padding: 10px 12px; font-size: 14px; background: var(--panel); border-left: 4px solid var(--line); } .op-place p { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 14px; } .op-place p > span { flex: 1 1 220px; min-width: 0; } .op-place code { display: block; font-size: 13.5px; color: var(--lamp); } .op-place > .op-folders { margin-top: 10px; }
+.op-check > small { margin-bottom: 2px; } .tm-choice .op-command { display: grid; gap: 4px; margin-left: 30px; padding: 0 0 4px; background: none; font-weight: 600; box-shadow: none; } .tm-choice .op-command input { margin: 0; } .op-command i, .op-more label i { justify-self: start; font-style: normal; font-size: 12.5px; font-weight: 600; padding: 0 8px; color: #10291d; background: var(--go); }
+.op-more { padding: 12px 14px; background: var(--panel); } .op-more[open] { display: grid; } .op-more > summary { cursor: pointer; font-weight: 600; } .op-more > :not(summary) { margin-top: 14px; } .op-more .lb-hires { background: var(--wall); box-shadow: none; } .op-more .for { color: var(--soft); font-size: 13px; }
+
+.tm-hint .buttons { margin-top: 10px; }
+
+/* Going through folders. */
+.op-folders { display: grid; gap: 10px; min-width: 0; padding: 12px; background: var(--night); border: 2px solid var(--line); } .op-places { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14px; } .op-places button { padding: 4px 10px; font-size: 13px; background: var(--panel); } .op-places [aria-current] { background: var(--button); }
+.op-here { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px; background: var(--wall); } .op-here code { font-size: 13.5px; } .op-list { max-height: 320px; overflow: auto; display: grid; gap: 2px; padding: 2px; } .op-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; } .op-list li.empty { padding: 10px; }
+.op-list .into { display: flex; gap: 12px; align-items: center; padding: 6px 8px; text-align: left; font-weight: 500; color: inherit; background: none; box-shadow: none; overflow-wrap: anywhere; } .op-list .into:hover { background: var(--panel); } .op-list .into span { min-width: 0; } .op-list .into small { display: block; } .op-list li > button:last-child { padding: 4px 12px; font-size: 13px; }
+.op-paste { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: end; } .op-paste label { flex: 1 1 240px; } .op-folders > .quiet { justify-self: start; }
+.op-agree { display: grid; gap: 8px; padding: 14px; background: #4b3a1c; color: #ffe9b8; border-left: 4px solid var(--lamp); } .op-agree h4 { margin: 0; font-size: 16px; color: #fff3dc; } .op-agree ul { display: grid; gap: 4px; list-style: square; padding-left: 20px; } .op-agree code { color: #fff3dc; }
+
+/* The same questions on Valerie's paper cards. */
+.card :is(.op-kind, .op-fact, .op-folders, .tm-choice label:not(.op-command, .mi-at), .op-here) { background: #fff8e2; box-shadow: inset 0 0 0 2px #dcc18b; border: 0; } .card .op-folders { background: #f5e4ba; } .card .op-list { list-style: none; padding: 2px; } .card .op-place code { color: #7a3d00; } .card .op-fact { padding-left: 14px; } .card :is(.op-places, .op-here, .op-list, .op-paste, .op-place) button:not(.main, .into, .quiet) { --button: #6a578f; background: #6a578f; } .card .op-list .into:hover { background: #fff8e2; }
+.card .tm-choice label:has(:checked) { box-shadow: inset 0 0 0 3px #1c7f78 !important; } .card .tm-choice legend { font-weight: 600; } .card input[type=radio] { accent-color: #1c7f78; } .card .op-agree { background: #ffe6a8; color: var(--ink); } .card .op-agree :is(h4, code) { color: var(--ink); } .card :is(.op-command, .op-more label) i { color: #fff; }
+
+@media (max-width: 560px) { .op-valerie { grid-template-columns: 44px minmax(0, 1fr); } .op-valerie button { grid-column: 1 / -1; justify-self: start; } .op-form { padding: 10px; } .op-folders { padding: 8px; } .op-here { grid-template-columns: auto minmax(0, 1fr); } .op-here .main { grid-column: 1 / -1; } .tm-choice .op-command { margin-left: 0; } }

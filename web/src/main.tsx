@@ -8,6 +8,7 @@ import "./game/game.css";
 import "./mission/mission.css";
 import "./team/team.css";
 import "./lobby/lobby.css";
+import "./open/open.css";
 import "./settings/settings.css";
 
 createRoot(document.getElementById("root")!).render(<App />);

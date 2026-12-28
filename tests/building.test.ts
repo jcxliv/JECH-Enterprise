@@ -13,7 +13,7 @@ import { checkValue, settingFor, settings } from "../server/core/settings.ts";
 import { Store } from "../server/core/store.ts";
 import type { Mode } from "../server/core/types.ts";
 import { PlatformMcp } from "../server/mcp/server.ts";
-import { fakeEngine, setup, sh, task, until, waitFor, type FakeTurn, type Script } from "./helpers.ts";
+import { beforeKinds, fakeEngine, setup, sh, task, until, waitFor, type FakeTurn, type Script } from "./helpers.ts";
 
 const nameOf = (t: FakeTurn) => /You are ([^,]+), /.exec(t.options.instructions!)![1]!;
 const keyOf = (t: FakeTurn) => /Your task: Add (\S+)/.exec(t.prompt)?.[1] ?? "fix";
@@ -405,7 +405,7 @@ test("Valerie suggests and never starts anything, and the owner can change what 
   } }));
   await post("desk", { text: "I want subtraction" });
   const desk = await when("her answer", (s) => !s.chiefBusy && s.desk.length === 2 && s.desk), offer = desk[1].offers[0];
-  assert.deepEqual([options.tools, options.allowedTools], [[], ["mcp__jech__look_at_floor", "mcp__jech__suggest_work"]]);
+  assert.deepEqual([options.tools, options.allowedTools], [[], ["look_at_floor", "suggest_work", "suggest_floor", "find_folder", "suggest_reopen", "suggest_close"].map((n) => `mcp__jech__${n}`)]);
   assert.match(prompt, /Floor "Sample", run by Morgan\.[\s\S]*Free\.[\s\S]*I want subtraction/);
   assert.equal(replies[1].error, true); assert.equal(replies[2].error, true, "she has no floor's tools"); assert.equal(JSON.parse(replies[3].text).behavior, "deny");
   assert.equal(offer.work.mode, "milestone", "Autopilot is only for missions");
@@ -449,7 +449,7 @@ test("when the building opens, the last used floor keeps its team and other floo
   old.updateFloor(one, { archived: 1 });
   old.close();
   const db = new DatabaseSync(file);
-  db.exec("DROP TABLE settings; DROP TABLE queue; DROP TABLE desk; DROP TABLE meta; ALTER TABLE floors DROP COLUMN crew; ALTER TABLE floors DROP COLUMN position; PRAGMA user_version = 3");
+  db.exec(`${beforeKinds} DROP TABLE settings; DROP TABLE queue; DROP TABLE desk; DROP TABLE meta; ALTER TABLE floors DROP COLUMN crew; ALTER TABLE floors DROP COLUMN position; PRAGMA user_version = 3`);
   db.close();
   const store = new Store(file);
   t.after(() => { store.close(); for (const x of ["", "-wal", "-shm"]) rmSync(file + x, { force: true }); });

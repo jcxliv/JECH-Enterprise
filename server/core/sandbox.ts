@@ -8,6 +8,8 @@ export interface CommandOptions {
   cwd: string; gitDir: string; network?: boolean; timeoutMs?: number; signal?: AbortSignal;
   /** One more folder the command may write to, and where it sees it. */
   shared?: { from: string; to: string };
+  /** Folders it may read although they are hidden, and extra variables. */
+  readOnly?: string[]; env?: Record<string, string>;
 }
 export type CommandRunner = (command: string, options: CommandOptions) => Promise<CommandResult>;
 
@@ -55,10 +57,11 @@ export function bwrapArgs(command: string, o: CommandOptions): string[] {
   if (o.network && existsSync("/mnt/wsl/resolv.conf")) args.push("--ro-bind", "/mnt/wsl/resolv.conf", "/mnt/wsl/resolv.conf");
   args.push("--ro-bind", o.gitDir, o.gitDir, "--bind", o.cwd, o.cwd);
   if (existsSync(join(o.cwd, ".git"))) args.push("--ro-bind", join(o.cwd, ".git"), join(o.cwd, ".git"));
+  for (const dir of o.readOnly ?? []) args.push("--ro-bind", dir, dir);
   if (o.shared) args.push("--bind", o.shared.from, o.shared.to);
   args.push("--dir", "/tmp/home", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session", "--clearenv");
   if (!o.network) args.push("--unshare-net");
-  const env = { PATH: path, HOME: "/tmp/home", LANG: process.env.LANG ?? "C.UTF-8", CI: "1", npm_config_cache: "/tmp/npm" };
+  const env = { PATH: path, HOME: "/tmp/home", LANG: process.env.LANG ?? "C.UTF-8", CI: "1", npm_config_cache: "/tmp/npm", ...o.env };
   for (const [k, v] of Object.entries(env)) args.push("--setenv", k, v);
   args.push("--chdir", o.cwd, "bash", "-c", command);
   return args;

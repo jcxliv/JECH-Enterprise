@@ -1,3 +1,4 @@
+import type { Checks } from "./kinds.ts";
 import type { Crew } from "./names.ts";
 
 export type Role = "manager" | "builder" | "reviewer" | "adviser";
@@ -55,13 +56,20 @@ export interface FloorRow {
   crew: Crew;
   /** Lower goes first when people wait for a turn. */
   position: number;
+  /** What the floor is for, see kinds.ts, and the owner's own words about it. */
+  kind: string; kind_note: string;
+  checks: Checks;
+  /** Where finished work collects. Departments of one project each have their own. */
+  work_branch: string;
+  /** 1 while the team still has to set up tests. The command is filled in once there are some. */
+  wants_tests: number;
   paused: number; archived: number;
 }
 export interface GoalRow {
   id: number; floor_id: number; text: string; status: GoalStatus;
   summary: string; manager_session: string | null; created_at: number;
   mode: Mode; mission_id: number | null;
-  /** The merge commit on main, once approved. */
+  /** The merge commit on main, once approved. Empty if nothing had to change. */
   merge_sha: string | null; merged_at: number | null;
   /** 1 when the owner took this change back out of main. */
   undone: number;
@@ -69,6 +77,8 @@ export interface GoalRow {
 export interface MissionRow {
   id: number; floor_id: number; text: string; finish: string; mode: Mode; status: MissionStatus;
   max_hours: number; max_tasks: number;
+  /** Time spent waiting for the Claude plan. It does not count toward max_hours. */
+  waited_ms: number;
   /** Contractors the manager may bring in without asking. */
   max_contractors: number; created_at: number; ended_at: number | null; report: string;
 }
@@ -84,13 +94,28 @@ export interface TaskRow {
 export interface QueuedRow {
   id: number; floor_id: number; kind: "goal" | "mission"; text: string; finish: string; mode: Mode;
   max_hours: number; max_tasks: number; max_contractors: number; created_at: number;
+  /** Not before this time. */
+  start_at: number | null;
 }
-export type NewWork = Omit<QueuedRow, "id" | "floor_id" | "created_at">;
+export type NewWork = Omit<QueuedRow, "id" | "floor_id" | "created_at" | "start_at"> & { start_at?: number | null };
 
 /** Something Valerie suggests. Nothing happens until the owner agrees. */
 export interface Offer {
-  id: number; status: "open" | "accepted" | "declined"; /** What happened when the owner agreed. */ result?: "started" | "queued"; floorId: number; floor: string; why: string;
-  work: NewWork; hires: { preset: string | null; title: string; brief: string; access: Access }[];
+  id: number; status: "open" | "accepted" | "declined"; /** What happened when the owner agreed. */ result?: "started" | "queued" | "opened" | "closed";
+  /** Work for a floor, a new floor, or opening and closing one that exists. */
+  action: "work" | "open" | "reopen" | "close";
+  /** 0 while the floor does not exist yet. */
+  floorId: number; floor: string; why: string;
+  /** For a new floor this is its first goal, if there is one. */
+  work: NewWork | null; hires: { preset: string | null; title: string; brief: string; access: Access }[];
+  open?: OpenPlan;
+}
+export interface OpenPlan {
+  /** A new folder, a folder the owner has, or another team for a project that has a floor. */
+  mode: "new" | "existing" | "department";
+  name: string; kind: string; note: string; idea: string;
+  /** Where a new folder goes, the folder that exists (empty until the owner picks it), or the floor whose project it joins. */
+  parent: string; path: string; of: number;
 }
 export interface DeskRow { id: number; ts: number; who: "You" | "Valerie" | "Platform"; text: string; offers: Offer[] }
 
@@ -120,9 +145,12 @@ export interface PlannedTask {
 
 /** One floor as seen from the lobby or the elevator. */
 export interface FloorCard {
-  id: number; name: string; repo: string; level: number; crew: Crew; paused: boolean; problem: string;
+  id: number; name: string; repo: string; /** The folder as the owner knows it. */ shown: string; level: number; crew: Crew; paused: boolean; problem: string;
+  kind: string; checks: Checks; /** Whether tests check its work already. */ tested: boolean;
   /** What it is doing, in a few words, and the goal or mission itself. */
   state: "free" | "planning" | "working" | "waiting" | "paused" | "problem"; doing: string;
   tasks: { done: number; total: number }; people: { name: string; role: Role; activity: Activity; detail: string }[];
   needs: number; queue: number;
+  /** When the next planned work starts. */
+  startsAt: number | null;
 }

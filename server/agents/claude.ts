@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import type { AgentEngine, AgentEvent, AgentSession, AgentStart } from "./engine.ts";
@@ -54,7 +54,8 @@ export function claudeEnv(o: AgentStart, base: NodeJS.ProcessEnv = process.env):
   }
   if (base.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = base.CLAUDE_CONFIG_DIR;
   // A person may take hours to answer an approval.
-  env.MCP_TOOL_TIMEOUT = String(24 * 60 * 60 * 1000);
+  // The owner may take hours to answer a question.
+  env.MCP_TOOL_TIMEOUT = env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = String(24 * 60 * 60 * 1000);
   if (o.platform) env.JECH_AGENT_TOKEN = o.platform.token;
   return env;
 }
@@ -89,11 +90,16 @@ export function parseClaudeLine(line: string): AgentEvent[] {
   }
 }
 
+/** If the app itself is killed, Linux ends its agents too. Otherwise one could go on alone while a restarted app hands out the same task. */
+let withUs: string[] | undefined;
+const endsWithUs = (): string[] => (withUs ??= spawnSync("setpriv", ["--pdeathsig", "TERM", "true"]).status === 0 ? ["setpriv", "--pdeathsig", "TERM"] : []);
+
 export const claudeEngine: AgentEngine = {
   name: "claude",
   start(options: AgentStart): AgentSession {
     const sessionId = options.resume ?? randomUUID();
-    const child = spawn("claude", claudeArgs(options, sessionId), {
+    const [program, ...args] = [...endsWithUs(), "claude", ...claudeArgs(options, sessionId)];
+    const child = spawn(program!, args, {
       cwd: options.cwd,
       env: claudeEnv(options),
       stdio: ["pipe", "pipe", "pipe"],
