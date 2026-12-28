@@ -300,6 +300,8 @@ test("Morgan drafts the project brief, the owner corrects it, and everyone works
   assert.throws(() => floor.draftBrief(), /already on its way/);
   const a = await waitFor(store, floor, "brief");
   assert.equal(store.floor(1).brief, "", "a draft is not the brief");
+  await assert.rejects(floor.answer(a.id, true, "x".repeat(4001)), /under 4000/);
+  assert.equal(store.approval(a.id).status, "pending", "the card stays open, so the text is not lost");
   await floor.answer(a.id, true, "A maths library for children.");
   assert.equal(store.floor(1).brief, "A maths library for children.");
   await floor.startGoal("x");

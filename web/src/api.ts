@@ -8,7 +8,7 @@ export type State =
   | { floor: null; sandboxed: boolean; problem: string; past: PastFloor[] }
   | {
       floor: FloorRow; sandboxed: boolean; problem: string; goal: GoalRow | null; mission: Mission | null; lastMission: MissionRow | null; progress: Progress; finishedTasks: number;
-      tasks: TaskRow[]; approvals: ApprovalRow[]; agents: AgentState[]; usage: UsageState; events: EventRow[]; staff: StaffView[]; advice: Advice[]; floors: { id: number; name: string }[];
+      tasks: TaskRow[]; approvals: ApprovalRow[]; agents: AgentState[]; usage: UsageState; events: EventRow[]; staff: StaffView[]; advice: Advice[]; /** Morgan is writing a project brief. */ drafting: boolean; /** Everyone ever hired. Names are not reused. */ usedNames: string[]; floors: { id: number; name: string }[];
     };
 export type OpenState = Exclude<State, { floor: null }>;
 

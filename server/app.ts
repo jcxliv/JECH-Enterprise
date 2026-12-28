@@ -61,7 +61,7 @@ export class App {
     const goal = store.lastGoal(row.id) ?? null, mission = store.activeMission(row.id) ?? null;
     return {
       floor: row, sandboxed: this.deps.sandboxed, problem: this.problem, goal, mission: mission && this.missionView(mission), lastMission: store.lastMission(row.id) ?? null, progress: progress(store, row.id),
-      finishedTasks: store.finishedTasks(row.id), staff: this.company.view(row, this.floor), advice: store.advice(row.id, 30),
+      finishedTasks: store.finishedTasks(row.id), staff: this.company.view(row, this.floor), advice: store.advice(row.id, 30), drafting: this.floor?.drafting ?? false, usedNames: store.employees().map((e) => e.name),
       floors: store.floors().map((f) => ({ id: f.id, name: f.name })),
       tasks: goal ? store.tasks(goal.id) : [], approvals: store.pending(row.id),
       agents: this.floor?.agents ?? [], usage: this.floor?.usage ?? { status: "unknown" }, events: store.events(row.id),

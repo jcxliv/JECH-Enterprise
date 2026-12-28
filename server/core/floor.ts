@@ -44,6 +44,8 @@ interface Contract { title: string; brief: string; why: string }
 type Help = { to: string } | { contractor: Contract };
 type Named = { name: string; title: string; advice: Advice };
 
+const checkBrief = (text: string) => { if (text.trim().length > 4000) throw new Error("keep the project brief under 4000 letters"); };
+
 class Stopped extends Error {}
 class UsageLimit extends Error {}
 
@@ -189,6 +191,8 @@ export class Floor {
     if (a.floor_id !== this.id) throw new Error("no such approval");
     if (a.status !== "pending") throw new Error("this request was already answered");
     if (a.kind === "merge" && ok) return this.finishGoal(a);
+    // Before the card closes, so a refused text is not lost.
+    if (a.kind === "brief" && ok) checkBrief(text);
     this.store.closeApproval(id, ok ? "approved" : "refused", text);
     this.log("You", ok ? "approved" : "refused", `${a.kind}${text ? `: ${text}` : ""}`, a.task_id);
     const waiting = this.answers.get(id);
@@ -219,7 +223,7 @@ export class Floor {
   }
 
   setBrief(text: string): void {
-    if (text.length > 4000) throw new Error("keep the project brief under 4000 letters");
+    checkBrief(text);
     this.store.updateFloor(this.id, { brief: text.trim() });
     this.log("You", "brief", text.trim() ? "Updated the project brief." : "Removed the project brief.");
   }
@@ -241,7 +245,8 @@ export class Floor {
     this.managerLine = work.catch(() => {});
     this.background(work.catch((err) => { throw err instanceof UsageLimit ? new Error("Your Claude plan is at its limit, so the brief was not written. Try again after it resets.") : err; }));
   }
-  private drafting = false;
+  /** Whether the manager is writing a brief right now. */
+  drafting = false;
 
   /** Ask an adviser something directly. The answer shows up with the other advice. */
   askAdviser(employeeId: number, question: string): void {

@@ -6,25 +6,19 @@ import { hiredHere, link } from "./who.ts";
 const MAX = 4000;
 const example = "What is it for, and who uses it?\nWhat must it do?\nWhat is deliberately left out?";
 
-// Morgan's draft takes a minute or two. This remembers that the owner asked,
-// while they look at another tab. The number is the newest event at that time.
-let asked: { floor: number; event: number; at: number } | null = null;
-/** If nothing came by then, the request was lost, for example because the app was restarted. */
-const GIVE_UP_MS = 10 * 60_000;
-
 /** What the project is for, in the owner's words. Everyone works from it. */
 export function Brief({ s, open }: { s: OpenState; open?: boolean }) {
   const [text, setText] = useState<string | null>(null);
-  const [, redraw] = useState(0);
   const save = useAction(), ask = useAction();
   const draft = s.approvals.find((a) => a.kind === "brief"), brief = s.floor.brief;
   const lead = hiredHere(s).find((e) => e.preset === "alignment");
-  const waiting = asked?.floor === s.floor.id && Date.now() - asked.at < GIVE_UP_MS, after = waiting ? s.events.filter((e) => e.id > asked!.event) : [];
-  const failed = after.find((e) => e.type === "problem" && /brief/i.test(e.text));
-  const drafting = waiting && !draft && !failed && !after.some((e) => e.actor === "You" && /^brief\b/.test(e.text));
+  const drafting = s.drafting && !draft;
+  // The latest thing that happened to the brief, if it was a failed draft.
+  const last = s.events.findLast((e) => e.type === "brief" || (e.type === "problem" && /brief/i.test(e.text)));
+  const failed = last?.type === "problem" && Date.now() - last.ts < 15 * 60_000 ? last : null;
   useEffect(() => { if (open) document.getElementById("brief")?.scrollIntoView({ block: "center" }); }, [open]);
 
-  const draftIt = () => ask.run(async () => { const event = s.events.at(-1)?.id ?? 0; await post("floor/brief/draft"); asked = { floor: s.floor.id, event, at: Date.now() }; redraw((n) => n + 1); });
+  const draftIt = () => ask.run(() => post("floor/brief/draft"));
   const keep = async () => { if (await save.run(() => post("floor/brief", { text }))) setText(null); };
   const askButton = <button disabled={ask.busy || drafting} onClick={draftIt}>Ask Morgan to draft it</button>;
 

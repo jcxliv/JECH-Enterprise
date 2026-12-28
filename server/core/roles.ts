@@ -1,10 +1,9 @@
 import type { Advice, Employee, FloorRow, GoalRow, MissionRow, TaskRow } from "./types.ts";
 import type { TestChange } from "./git.ts";
+import { BUILDERS, MANAGER, REVIEWER } from "./names.ts";
 import { MAX_TASKS } from "./tasks.ts";
 
-export const MANAGER = "Morgan";
-export const REVIEWER = "Quinn";
-export const BUILDERS = ["Robin", "Sam"];
+export { BUILDERS, MANAGER, REVIEWER };
 
 const shared = `You work on one floor of JECH Enterprise, where a small team of agents works on one software project.
 The platform, not you, tracks task status, runs the official tests, commits and merges. Never run git commands that change anything.

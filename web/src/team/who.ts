@@ -63,11 +63,7 @@ export const gallery: Preset[] = [...firstHires.flatMap((id) => presets.find((p)
 
 // In an order that gives a floor of new people a good mix of looks.
 const names = ["Ines", "Rosa", "Nia", "Jonas", "Yuki", "Hugo", "Kofi", "Luca", "Mika", "Amara", "Diego", "Maya", "Emil", "Freya", "Theo", "Elsa", "Ada", "Tariq", "Kai", "Signe", "Zara", "Felix", "Omar", "Priya", "Otto", "Leila", "Bram", "Chloe", "Ivo", "Greta", "Milo", "Hana", "Lena", "Dario", "Pilar", "Anton"];
-/** Every name we know was used, so a suggestion is almost never refused. */
-function used(s: OpenState): Set<string> {
-  const said = s.events.flatMap((e) => [e.actor, ...(["hired", "let go", "assigned", "moved"].includes(e.type) ? [e.text.split(",")[0]!] : [])]);
-  return new Set([...said, ...s.agents.map((a) => a.name), ...s.staff.map((e) => e.name), ...s.tasks.flatMap((t) => [t.worker ?? "", t.assignee ?? ""])].map((n) => n.toLowerCase()));
-}
+const used = (s: OpenState) => new Set([...s.usedNames, ...s.agents.map((a) => a.name)].map((n) => n.toLowerCase()));
 /** The nth free name. Each job in the gallery starts from a different one. */
 export function freeName(s: OpenState, nth: number, refused: string[] = []): string {
   const taken = used(s), list = names.filter((n) => !taken.has(n.toLowerCase()) && !refused.includes(n));

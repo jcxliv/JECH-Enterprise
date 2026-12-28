@@ -1,4 +1,4 @@
-import { BUILDERS, MANAGER, REVIEWER } from "./roles.ts";
+import { BUILDERS, MANAGER, REVIEWER } from "./names.ts";
 import type { Access, Runs } from "./types.ts";
 
 // Everyone who can be hired. A specialist is the same Claude with a focused
