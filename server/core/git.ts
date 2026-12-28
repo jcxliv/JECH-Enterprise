@@ -95,9 +95,10 @@ export class Repo {
       return existsSync(full) && /^(<{7}|>{7}) /m.test(readFileSync(full, "utf8"));
     });
     if (unresolved.length) return { committed: false, unresolved };
-    await this.wt(dir, ["add", "-A"]);
+    // Downloaded packages never belong in the project's history, even when it forgot to say so.
+    await this.wt(dir, ["add", "-A", "--", ".", ":(exclude,glob)**/node_modules/**"]);
     const merging = existsSync(join(this.gitDir, "worktrees", basename(dir), "MERGE_HEAD"));
-    if (!merging && !(await this.wt(dir, ["status", "--porcelain"])).trim()) return { committed: false, unresolved: [] };
+    if (!merging && !(await this.wt(dir, ["diff", "--cached", "--name-only"])).trim()) return { committed: false, unresolved: [] };
     await this.wt(dir, ["commit", "--no-verify", "-m", message]);
     return { committed: true, unresolved: [] };
   }

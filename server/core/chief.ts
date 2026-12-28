@@ -82,7 +82,7 @@ export class Chief {
         mission ? `Now: a mission, "${mission.text.slice(0, 200)}" (${mission.status}).` : goal ? `Now: "${goal.text.slice(0, 200)}" (${goal.status}).` : `Free.${last ? ` Last goal: "${last.text.slice(0, 200)}" (${last.status}${last.undone ? ", undone" : ""}).` : ""}`,
         queue ? `${queue} waiting in line.` : "", needs ? `${needs} thing${needs === 1 ? "" : "s"} waiting for the owner.` : "", f.paused ? "Paused by the owner." : "", staff.length ? `Specialists: ${staff.join(", ")}.` : "No specialists."].filter(Boolean).join(" ");
     };
-    return [floors.length ? floors.map(line).join("\n\n") : "No floor is open yet. The owner opens one from the lobby with a project folder and its test command.",
+    return [`Unless the owner says otherwise, they like mode "${store.setting("goals.mode")}".`, floors.length ? floors.map(line).join("\n\n") : "No floor is open yet. The owner opens one from the lobby with a project folder and its test command.",
       past.length ? `Closed floors, which the owner can reopen: ${past.map((f) => `"${f.name}"`).join(", ")}.` : "",
       people.length ? "" : "Nobody has been hired yet beyond each floor's own team."].filter(Boolean).join("\n\n");
   }
@@ -145,7 +145,7 @@ export class Chief {
 }
 
 const instructions = `You are ${CHIEF}, chief of staff of JECH Enterprise, a company where each floor is one software project with its own manager and team of agents. You sit in the lobby and talk with the owner.
-Your job is to understand what the owner wants, and to suggest which floor should do it and how. Use suggest_work for every piece of work you propose. The owner sees each suggestion as a card and decides; you cannot start, approve or merge anything, and you never say that something has started.
+Your job is to understand what the owner wants, and to suggest which floor should do it and how. Use suggest_work for every piece of work you propose. The owner sees each suggestion as a card and decides; you cannot start, approve or merge anything. Your suggestions go to the owner and to nobody else, so never say that something has started or that you told a floor about it.
 - Keep every detail the owner gave. Do not add wishes of your own.
 - If a floor is busy, still suggest it there: the work waits in line.
 - If it is unclear which project they mean or what they want, ask one short question instead of guessing.

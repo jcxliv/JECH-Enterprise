@@ -4,6 +4,7 @@ import type { AgentEngine, AgentEvent, AgentSession, AgentStart } from "../agent
 import type { PlatformMcp, Tool } from "../mcp/server.ts";
 import { Repo, WORK_BRANCH } from "./git.ts";
 import { Stopped, type Office } from "./office.ts";
+import { alreadyListed, installFor } from "./packages.ts";
 import { decide } from "./policy.ts";
 import * as roles from "./roles.ts";
 import { runTurn, URGENCY, UsageLimit, type Running } from "./runner.ts";
@@ -377,6 +378,9 @@ export class Floor {
         inputSchema: object({ question: text("One clear question") }), run: (i, c) => c.floor.askOwner(c, String(i.question ?? "")) },
       { name: "ask_manager", description: "Ask the floor manager a question about your task.", allowed: (c) => c.role === "builder" && c.floor.number("ask.manager") > 0,
         inputSchema: object({ question: text("One clear question") }), run: (i, c) => c.floor.askManager(c, String(i.question ?? "")) },
+      { name: "install_packages", description: "Get packages from the internet for your task. The platform downloads them into your folder. Use it only when the task really needs one.", allowed: (c) => c.role === "builder",
+        inputSchema: object({ packages: { type: "array", items: { type: "string" }, description: "Names, with a version if it matters, e.g. jsdom@26" }, dev: { type: "boolean", description: "True if only tests or tools need it" }, why: text("One sentence to the owner on why the task needs it") }, ["dev"]),
+        run: (i, c) => c.floor.installPackages(c, i) },
       { name: "report_done", description: "Say your task is complete so it can be tested and reviewed.", allowed: (c) => c.role === "builder",
         inputSchema: object({ summary: text("What changed and what the next builder should know"), learned: text("One lasting fact about this project worth remembering, if there is one"),
           remaining: text("Work outside your task that the goal still needs, if you found any") }, ["learned", "remaining"]),
@@ -426,6 +430,29 @@ export class Floor {
     }
     const a = await this.ask(c, "command", { tool, input });
     return a.ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: a.text || "The owner refused this. Find another way." };
+  }
+
+  private async installPackages(c: Caller, input: any): Promise<string> {
+    const install = installFor(c.folder, input.packages, input.dev === true), why = String(input.why ?? "").trim().slice(0, 500);
+    if (alreadyListed(c.folder, install.names)) return "These are installed already.";
+    const policy = this.choice("packages.policy"), away = this.store.goal(c.goalId!).mode === "autopilot";
+    if (policy === "refuse" || (policy === "ask" && away)) {
+      this.log("Platform", "refused", `${c.name} wanted to add ${install.names.join(", ")}: ${why}`, c.taskId);
+      return "Not allowed here. Do the task without new packages, or leave that part out and say so in your summary.";
+    }
+    if (policy === "ask") {
+      const a = await this.ask(c, "command", { tool: "Bash", input: { command: install.command }, packages: install.names, why });
+      if (!a.ok) return `The owner said no.${a.text ? ` ${a.text}` : ""} Do the task without it.`;
+    }
+    const r = await c.away(() => this.command(install.command, c.folder, true));
+    if (!r.ok) return `The download failed:\n${r.output.slice(-2000)}`;
+    this.log(c.name, "added packages", `${install.names.join(", ")}. ${why}`, c.taskId);
+    // Every other folder needs them too, and a project without packages had no setup until now.
+    if (!this.row.setup_command) {
+      this.store.updateFloor(this.id, { setup_command: install.setup });
+      this.log("Platform", "note", `New work folders now start with "${install.setup}", so everyone has the project's packages. You can change this in the settings.`);
+    }
+    return "Installed. They are listed in package.json, which is part of your change.";
   }
 
   private proposePlan(c: Caller, input: any): string {

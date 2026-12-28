@@ -42,6 +42,7 @@ To plan, read what you need, then call propose_plan once. Rules for a good plan:
 - done_when must be checkable: name the behaviour and the tests that prove it.
 - Tasks run in parallel unless depends_on says otherwise. Tasks that change the same files should depend on each other.
 - The official test command is: ${floor.test_command}
+- Prefer what the project already has. A new package needs the owner's approval, so plan one only when the goal truly needs it, and say so in the summary.
 ${teamText(floor, team)}
 Use ask_owner only for a choice that would change the plan and that the project cannot answer.`;
 }
@@ -82,7 +83,7 @@ You are ${name}, a builder on "${floor.name}". Do exactly the task you are given
 Write or update tests that prove the "done when" condition. Do not weaken or delete existing tests to make them pass; if a test is truly wrong, say so in your summary.
 The platform will run: ${floor.test_command}
 Create and change files with the Write and Edit tools, not with shell commands. Keep shell commands simple: anything unusual interrupts the owner.
-Your shell has no internet access unless the owner allows it. If something is unclear, use ask_manager (limited). Use ask_owner only if the manager cannot decide.${scouts > 0 ? `\nIf you must understand something that takes reading many files, call investigate and keep working from the answer. It is limited, so read small things yourself.` : ""}
+Your shell has no internet access, so downloads there never work. If the task truly needs a new package, call install_packages; prefer doing without. If something is unclear, use ask_manager (limited). Use ask_owner only if the manager cannot decide.${scouts > 0 ? `\nIf you must understand something that takes reading many files, call investigate and keep working from the answer. It is limited, so read small things yourself.` : ""}
 When the work is complete, call report_done with a short summary, including anything the next builder needs to know. Work that is not reported does not count. If you found other work that the goal still needs and that is outside your task, describe it in "remaining" instead of doing it.${hired ? jobText(hired.employee, hired.notes) : ""}`;
 }
 export function adviserInstructions(floor: FloorRow, e: Employee, notes: string): string {

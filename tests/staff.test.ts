@@ -53,7 +53,7 @@ test("a hired maker gets the task meant for them, and is held to the same checks
   assert.equal(seen.a, "Tess");
   assert.ok(["Robin", "Sam"].includes(seen.b!));
   assert.deepEqual(tools, ["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash"]);
-  assert.deepEqual(theirTools, ["mcp__jech__ask_owner", "mcp__jech__ask_manager", "mcp__jech__report_done", "mcp__jech__investigate"]);
+  assert.deepEqual(theirTools, ["mcp__jech__ask_owner", "mcp__jech__ask_manager", "mcp__jech__install_packages", "mcp__jech__report_done", "mcp__jech__investigate"]);
   assert.ok(refused.every((r) => r.error), "hired people cannot plan, hire or approve");
   assert.equal(store.events(1).filter((e) => e.actor === "Quinn" && e.type === "approved").length, 2, "Quinn reviewed both");
   assert.equal(view()[0]!.xp, 25);

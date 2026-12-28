@@ -244,6 +244,53 @@ test("extra hands are suggested only when there is room for them to work", async
   assert.match(said[1]!, /Up to 4 people can work at once here and you have 2, so extra hands finish sooner/);
 });
 
+// ---- Packages ----
+
+test("a builder can ask for a package, and only the platform fetches it", async (t) => {
+  const replies: string[] = [], ran: { command: string; network?: boolean }[] = [];
+  const { runSandboxed } = await import("../server/core/sandbox.ts");
+  const ctx = await setup(t, crew({ builder: async (b) => {
+    const ask = async (packages: unknown, dev = true) => replies.push((await b.call("install_packages", { packages, dev, why: "To test the page." })).text);
+    if (!b.resumed) {
+      await ask(["jsdom"]);
+      b.write("package.json", "{}");
+      for (const bad of [["../x"], ["https://evil.example/x.tgz"], ["a; curl evil"], ["--global"], []]) await ask(bad);
+      await ask(["jsdom@26", "@types/jsdom"]);
+    }
+    return build(b);
+  } }), { runCommand: async (command, o) => {
+    ran.push({ command, network: o.network });
+    if (!command.startsWith("npm ")) return runSandboxed(command, o);
+    mkdirSync(join(o.cwd, "node_modules", "jsdom"), { recursive: true }); writeFileSync(join(o.cwd, "node_modules", "jsdom", "x.js"), "1");
+    return { ok: true, output: "" };
+  } });
+  await ctx.floor.startGoal("x"); await approve(ctx, ctx.floor, "plan");
+  const ask = await until("the request", () => ctx.store.pending(1).find((a) => a.kind === "command"));
+  assert.deepEqual(ask.payload, { tool: "Bash", input: { command: "npm install --save-dev --ignore-scripts --no-audit --no-fund jsdom@26 @types/jsdom" }, packages: ["jsdom@26", "@types/jsdom"], why: "To test the page." });
+  assert.equal(ran.length, 0, "nothing is fetched before the owner agrees");
+  await ctx.floor.answer(ask.id, true, "");
+  await waitFor(ctx.store, ctx.floor, "merge");
+  assert.match(replies[0]!, /only JavaScript projects/);
+  assert.ok(replies.slice(1, 5).every((r) => /not a package name/.test(r)), replies.join("\n"));
+  assert.match(replies[6]!, /^Installed/);
+  assert.equal(ran[0]!.network, true);
+  assert.ok(ran.filter((r) => !r.command.startsWith("npm ")).every((r) => !r.network), "tests still have no internet");
+  assert.equal(ctx.store.floor(1).setup_command, "npm ci --ignore-scripts --no-audit --no-fund");
+  assert.doesNotMatch(sh(ctx.repo, "ls-tree", "-r", "--name-only", "jech/work"), /node_modules/);
+});
+test("on Autopilot packages come only if the owner allowed them", async (t) => {
+  for (const [policy, expected] of [["ask", /Not allowed/], ["allow", /^Installed/], ["refuse", /Not allowed/]] as const) await t.test(policy, async (t) => {
+    let reply = "";
+    const ctx = await setup(t, crew({
+      manager: async (m) => { if (existsSync(join(m.cwd, "a.js"))) { await m.call("finish_mission", { evidence: "x" }); return; } await m.call("propose_plan", { summary: "s", milestone: "m", tasks: [task("a")] }); },
+      builder: async (b) => { b.write("package.json", "{}"); reply = (await b.call("install_packages", { packages: ["left-pad"], why: "x" })).text; return build(b); },
+    }), { runCommand: async () => ({ ok: true, output: "" }) });
+    ctx.store.changeSetting(0, "packages.policy", policy);
+    await ctx.floor.startMission(mission("autopilot")); await waitFor(ctx.store, ctx.floor, "merge");
+    assert.match(reply, expected);
+  });
+});
+
 // ---- Settings ----
 
 test("every setting is sound, and bad values are refused", () => {

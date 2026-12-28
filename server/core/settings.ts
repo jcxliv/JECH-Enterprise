@@ -66,6 +66,8 @@ export const settings: Setting[] = [
     options: [{ value: "quick", label: "Essentials only", help: "Sends back only what is broken or missing." }, { value: "balanced", label: "Balanced", help: "Real problems, not taste." }, { value: "thorough", label: "Thorough", help: "Also unusual cases, clarity and upkeep. Expect more rounds." }] },
   { key: "commands.outside", section: "Who talks to whom", label: "Commands the sandbox does not cover", kind: "choice", default: "ask", advanced: true, help: "Commands inside the sandbox never need you.",
     options: [{ value: "ask", label: "Ask me", help: "On Autopilot they are refused." }, { value: "refuse", label: "Always refuse", help: "The team must find another way." }] },
+  { key: "packages.policy", section: "Who talks to whom", label: "Adding packages from the internet", kind: "choice", default: "ask", advanced: true, help: "The platform downloads them. Their own install scripts never run.",
+    options: [{ value: "ask", label: "Ask me", help: "On Autopilot the team does without." }, { value: "allow", label: "Allow", help: "Also on Autopilot. You see new packages in the changes before you merge." }, { value: "refuse", label: "Never", help: "The team does without." }] },
   { key: "notes.keep", section: "Who talks to whom", label: "Hired people keep notes", kind: "switch", default: true, advanced: true, help: "They remember useful facts about each project. You can read and change them on their page." },
 
   words("everyone", "Everyone", "House rules for the whole team, for example \"Use British spelling\" or \"Never add packages\"."),
