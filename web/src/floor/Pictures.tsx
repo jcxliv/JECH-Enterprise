@@ -44,7 +44,7 @@ function Closer({ from, s, first, picks, close }: { from: string; s: Seen; first
   return (
     <dialog ref={ref} className="seen-big" onClose={close} aria-label="Before and after, large">
       <header><h2>{pageName(s.page)}</h2><button onClick={() => ref.current?.close()}>Close</button></header>
-      <div className="seen-bar">{picks}{!wide && s.before && <div role="group" aria-label="Which one">{times.map((x) => <button key={x} type="button" aria-pressed={t === x} onClick={() => setOne(x)}>{x === "before" ? "Before" : "After"}</button>)}</div>}</div>
+      <div className="seen-bar">{picks}{!wide && s.before && <div role="group" aria-label="Which one">{times.map((x) => <button key={x} type="button" aria-pressed={t === x} onClick={() => setOne(x)}>{x === "before" ? "Before" : "After"}</button>)}</div>}{!wide && s.size === "desktop" && <small>Move the picture to see the rest of it.</small>}</div>
       <div className={`seen-view is-${s.size}`} tabIndex={0} role="group" aria-label="Pictures">
         {times.filter((x) => s[x] && (wide || x === t)).map((x) => <figure key={x}>{wide && <figcaption>{x === "before" ? "Before" : "After"}</figcaption>}<Shot from={from} s={s} t={x} /></figure>)}
       </div>
