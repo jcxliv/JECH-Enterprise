@@ -1,0 +1,141 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { assertTransition } from "./tasks.ts";
+import type { ApprovalKind, ApprovalRow, EventRow, FloorRow, GoalRow, PlannedTask, TaskRow, TaskStatus } from "./types.ts";
+
+const schema = `
+CREATE TABLE IF NOT EXISTS floors (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, repo TEXT NOT NULL, main_branch TEXT NOT NULL,
+  test_command TEXT NOT NULL, setup_command TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT 'sonnet',
+  paused INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS goals (
+  id INTEGER PRIMARY KEY, floor_id INTEGER NOT NULL REFERENCES floors(id), text TEXT NOT NULL,
+  status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', manager_session TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY, goal_id INTEGER NOT NULL REFERENCES goals(id), key TEXT NOT NULL,
+  title TEXT NOT NULL, description TEXT NOT NULL, done_when TEXT NOT NULL, status TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, worker TEXT, session_id TEXT, feedback TEXT, summary TEXT,
+  test_changes TEXT NOT NULL DEFAULT '', deps TEXT NOT NULL, UNIQUE (goal_id, key));
+CREATE TABLE IF NOT EXISTS approvals (
+  id INTEGER PRIMARY KEY, floor_id INTEGER NOT NULL, goal_id INTEGER, task_id INTEGER, kind TEXT NOT NULL,
+  actor TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  answer TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY, floor_id INTEGER NOT NULL, task_id INTEGER, ts INTEGER NOT NULL,
+  actor TEXT NOT NULL, type TEXT NOT NULL, text TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS events_by_floor ON events (floor_id, id);
+`;
+
+type TaskPatch = Partial<Pick<TaskRow, "attempts" | "worker" | "session_id" | "feedback" | "summary" | "test_changes">>;
+
+export class Store {
+  private readonly db: DatabaseSync;
+  /** Called after any write, so the UI can refresh. */
+  onChange: () => void = () => {};
+
+  constructor(file: string) {
+    if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    this.db = new DatabaseSync(file);
+    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+    this.db.exec(schema);
+  }
+  close(): void { this.db.close(); }
+
+  private all<T>(sql: string, ...args: any[]): T[] { return this.db.prepare(sql).all(...args) as T[]; }
+  private one<T>(sql: string, ...args: any[]): T | undefined { return this.db.prepare(sql).get(...args) as T | undefined; }
+  private write(sql: string, ...args: any[]): number {
+    const id = Number(this.db.prepare(sql).run(...args).lastInsertRowid);
+    this.onChange();
+    return id;
+  }
+  private patch(table: string, id: number, fields: Record<string, unknown>): void {
+    const keys = Object.keys(fields);
+    if (keys.length) this.write(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...Object.values(fields), id);
+  }
+
+  // Floors
+  addFloor(f: Pick<FloorRow, "name" | "repo" | "main_branch" | "test_command" | "setup_command" | "model">): FloorRow {
+    const id = this.write("INSERT INTO floors (name, repo, main_branch, test_command, setup_command, model) VALUES (?,?,?,?,?,?)",
+      f.name, f.repo, f.main_branch, f.test_command, f.setup_command, f.model);
+    return this.floor(id);
+  }
+  floor(id: number): FloorRow {
+    const row = this.one<FloorRow>("SELECT * FROM floors WHERE id = ?", id);
+    if (!row) throw new Error("no such floor");
+    return row;
+  }
+  activeFloor(): FloorRow | undefined { return this.one("SELECT * FROM floors WHERE archived = 0 ORDER BY id DESC LIMIT 1"); }
+  updateFloor(id: number, fields: Partial<Pick<FloorRow, "paused" | "archived">>): void { this.patch("floors", id, fields); }
+
+  // Goals
+  addGoal(floorId: number, text: string): GoalRow {
+    const id = this.write("INSERT INTO goals (floor_id, text, status, created_at) VALUES (?,?,'planning',?)", floorId, text, Date.now());
+    return this.goal(id);
+  }
+  goal(id: number): GoalRow {
+    const row = this.one<GoalRow>("SELECT * FROM goals WHERE id = ?", id);
+    if (!row) throw new Error("no such goal");
+    return row;
+  }
+  lastGoal(floorId: number): GoalRow | undefined { return this.one("SELECT * FROM goals WHERE floor_id = ? ORDER BY id DESC LIMIT 1", floorId); }
+  finishedTasks(floorId: number): number {
+    return this.one<{ n: number }>("SELECT count(*) AS n FROM tasks JOIN goals ON goals.id = goal_id WHERE floor_id = ? AND tasks.status = 'done'", floorId)!.n;
+  }
+  activeGoal(floorId: number): GoalRow | undefined {
+    return this.one("SELECT * FROM goals WHERE floor_id = ? AND status NOT IN ('complete','stopped') ORDER BY id DESC LIMIT 1", floorId);
+  }
+  updateGoal(id: number, fields: Partial<Pick<GoalRow, "status" | "summary" | "manager_session">>): void { this.patch("goals", id, fields); }
+
+  // Tasks
+  replacePlan(goalId: number, tasks: PlannedTask[]): void {
+    this.db.exec("BEGIN");
+    try {
+      this.db.prepare("DELETE FROM tasks WHERE goal_id = ? AND status = 'proposed'").run(goalId);
+      const insert = this.db.prepare("INSERT INTO tasks (goal_id, key, title, description, done_when, status, deps) VALUES (?,?,?,?,?,'proposed',?)");
+      for (const t of tasks) insert.run(goalId, t.key, t.title, t.description, t.done_when, JSON.stringify(t.depends_on));
+      this.db.exec("COMMIT");
+    } catch (err) { this.db.exec("ROLLBACK"); throw err; }
+    this.onChange();
+  }
+  private toTask = (r: any): TaskRow => ({ ...r, deps: JSON.parse(r.deps) });
+  tasks(goalId: number): TaskRow[] { return this.all<any>("SELECT * FROM tasks WHERE goal_id = ? ORDER BY id", goalId).map(this.toTask); }
+  task(id: number): TaskRow {
+    const row = this.one<any>("SELECT * FROM tasks WHERE id = ?", id);
+    if (!row) throw new Error("no such task");
+    return this.toTask(row);
+  }
+  /** The only way a task changes status. */
+  moveTask(id: number, to: TaskStatus, fields: TaskPatch = {}): void {
+    assertTransition(this.task(id).status, to);
+    this.patch("tasks", id, { ...fields, status: to });
+  }
+  updateTask(id: number, fields: TaskPatch): void { this.patch("tasks", id, { ...fields }); }
+
+  // Approvals
+  addApproval(a: { floor_id: number; goal_id?: number | null; task_id?: number | null; kind: ApprovalKind; actor: string; payload: unknown }): number {
+    return this.write("INSERT INTO approvals (floor_id, goal_id, task_id, kind, actor, payload, created_at) VALUES (?,?,?,?,?,?,?)",
+      a.floor_id, a.goal_id ?? null, a.task_id ?? null, a.kind, a.actor, JSON.stringify(a.payload), Date.now());
+  }
+  private toApproval = (r: any): ApprovalRow => ({ ...r, payload: JSON.parse(r.payload) });
+  approval(id: number): ApprovalRow {
+    const row = this.one<any>("SELECT * FROM approvals WHERE id = ?", id);
+    if (!row) throw new Error("no such approval");
+    return this.toApproval(row);
+  }
+  pending(floorId: number): ApprovalRow[] {
+    return this.all<any>("SELECT * FROM approvals WHERE floor_id = ? AND status = 'pending' ORDER BY id", floorId).map(this.toApproval);
+  }
+  closeApproval(id: number, status: "approved" | "refused" | "expired", answer = ""): void {
+    if (this.approval(id).status !== "pending") throw new Error("this request was already answered");
+    this.patch("approvals", id, { status, answer });
+  }
+
+  // Events
+  log(floorId: number, actor: string, type: string, text: string, taskId: number | null = null): void {
+    this.write("INSERT INTO events (floor_id, task_id, ts, actor, type, text) VALUES (?,?,?,?,?,?)", floorId, taskId, Date.now(), actor, type, text.slice(0, 4000));
+  }
+  events(floorId: number, limit = 300): EventRow[] {
+    return this.all<EventRow>("SELECT * FROM events WHERE floor_id = ? ORDER BY id DESC LIMIT ?", floorId, limit).reverse();
+  }
+}
