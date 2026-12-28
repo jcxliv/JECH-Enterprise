@@ -1,3 +1,5 @@
+import type { Crew } from "./names.ts";
+
 export type Role = "manager" | "builder" | "reviewer" | "adviser";
 
 /** Makers change files in their own work folder. Advisers only read and report. */
@@ -20,7 +22,8 @@ export interface StaffView extends Employee {
   count: number;
 }
 export interface Finding { level: "high" | "medium" | "low"; what: string; where: string }
-export type AdviceTrigger = "start" | "milestone" | "finish" | "task" | "manager" | "owner";
+/** "scout" is an investigator sent to look into one question. */
+export type AdviceTrigger = "scout" | "start" | "milestone" | "finish" | "task" | "manager" | "owner";
 export interface Advice {
   id: number; floor_id: number; goal_id: number | null; mission_id: number | null; task_id: number | null; employee_id: number;
   trigger: AdviceTrigger; question: string; status: "running" | "done" | "failed"; summary: string; findings: Finding[]; created_at: number;
@@ -40,7 +43,7 @@ export type GoalStatus =
 export type Mode = "supervised" | "milestone" | "autopilot";
 export type MissionStatus = "running" | "wrapping" | "awaiting_merge" | "complete" | "stopped";
 
-export type ApprovalKind = "plan" | "task" | "hire" | "brief" | "command" | "question" | "blocked" | "merge";
+export type ApprovalKind = "plan" | "task" | "hire" | "more" | "brief" | "command" | "question" | "blocked" | "merge";
 
 export interface FloorRow {
   id: number; name: string; repo: string; main_branch: string;
@@ -49,6 +52,9 @@ export interface FloorRow {
   start_command: string;
   /** What the project is for, approved by the owner. */
   brief: string;
+  crew: Crew;
+  /** Lower goes first when people wait for a turn. */
+  position: number;
   paused: number; archived: number;
 }
 export interface GoalRow {
@@ -74,6 +80,20 @@ export interface TaskRow {
   /** The specialist this was given to, and the advisers who look at it before the reviewer. */
   assignee: string | null; check_with: string[];
 }
+/** Work waiting for a floor to be free. */
+export interface QueuedRow {
+  id: number; floor_id: number; kind: "goal" | "mission"; text: string; finish: string; mode: Mode;
+  max_hours: number; max_tasks: number; max_contractors: number; created_at: number;
+}
+export type NewWork = Omit<QueuedRow, "id" | "floor_id" | "created_at">;
+
+/** Something Valerie suggests. Nothing happens until the owner agrees. */
+export interface Offer {
+  id: number; status: "open" | "accepted" | "declined"; floorId: number; floor: string; why: string;
+  work: NewWork; hires: { preset: string | null; title: string; brief: string; access: Access }[];
+}
+export interface DeskRow { id: number; ts: number; who: "You" | "Valerie" | "Platform"; text: string; offers: Offer[] }
+
 export interface ApprovalRow {
   id: number; floor_id: number; goal_id: number | null; task_id: number | null;
   kind: ApprovalKind; actor: string; payload: any;
@@ -96,4 +116,13 @@ export interface UsageState {
 export interface PlannedTask {
   key: string; title: string; description: string; done_when: string; depends_on: string[];
   assign_to?: string; check_with?: string[];
+}
+
+/** One floor as seen from the lobby or the elevator. */
+export interface FloorCard {
+  id: number; name: string; repo: string; level: number; crew: Crew; paused: boolean; problem: string;
+  /** What it is doing, in a few words, and the goal or mission itself. */
+  state: "free" | "planning" | "working" | "waiting" | "paused" | "problem"; doing: string;
+  tasks: { done: number; total: number }; people: { name: string; role: Role; activity: Activity; detail: string }[];
+  needs: number; queue: number;
 }

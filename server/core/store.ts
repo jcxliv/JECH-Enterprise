@@ -1,8 +1,10 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { CREWS, everyone, newCrew, type Crew } from "./names.ts";
+import { checkValue, settingFor, type Value } from "./settings.ts";
 import { assertTransition } from "./tasks.ts";
-import type { Advice, ApprovalKind, ApprovalRow, Employee, EventRow, FloorRow, GoalRow, MissionRow, Mode, PlannedTask, TaskRow, TaskStatus } from "./types.ts";
+import type { Advice, ApprovalKind, ApprovalRow, DeskRow, Employee, EventRow, FloorRow, GoalRow, MissionRow, Mode, NewWork, Offer, PlannedTask, QueuedRow, TaskRow, TaskStatus } from "./types.ts";
 
 const schema = `
 CREATE TABLE IF NOT EXISTS floors (
@@ -84,6 +86,35 @@ const upgrades: ((db: DatabaseSync) => void)[] = [
       "trigger" TEXT NOT NULL, question TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'running', summary TEXT NOT NULL DEFAULT '',
       findings TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL);
   `),
+  // The building: several floors open at once, each with its own core team.
+  (db) => {
+    db.exec(`
+      ALTER TABLE floors ADD COLUMN crew TEXT NOT NULL DEFAULT '';
+      ALTER TABLE floors ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE settings (floor_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (floor_id, key));
+      CREATE TABLE queue (
+        id INTEGER PRIMARY KEY, floor_id INTEGER NOT NULL REFERENCES floors(id), kind TEXT NOT NULL, text TEXT NOT NULL, finish TEXT NOT NULL,
+        mode TEXT NOT NULL, max_hours REAL NOT NULL, max_tasks INTEGER NOT NULL, max_contractors INTEGER NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE desk (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL, offers TEXT NOT NULL DEFAULT '[]');
+      CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    `);
+    // Until now every floor had the same four people. The floor used last keeps them, and history elsewhere follows the new names.
+    const floors = db.prepare("SELECT id FROM floors ORDER BY archived, (SELECT max(ts) FROM events WHERE floor_id = floors.id) DESC, id DESC").all() as { id: number }[];
+    const taken = (db.prepare("SELECT name FROM employees").all() as { name: string }[]).map((e) => e.name);
+    floors.forEach(({ id }, i) => {
+      const crew = i === 0 ? CREWS[0]! : newCrew(taken);
+      taken.push(...everyone(crew));
+      db.prepare("UPDATE floors SET crew = ?, position = ? WHERE id = ?").run(JSON.stringify(crew), i + 1, id);
+      if (i === 0) return;
+      const names = everyone(CREWS[0]!), now = everyone(crew), rename = (sql: string) => {
+        const cases = names.map(() => "WHEN ? THEN ?").join(" "), pairs = names.flatMap((n, k) => [n, now[k]!]);
+        return db.prepare(sql.replaceAll("$CASE", cases).replaceAll("$IN", names.map(() => "?").join(","))).run(...pairs, ...names, id);
+      };
+      rename("UPDATE tasks SET worker = CASE worker $CASE END WHERE worker IN ($IN) AND goal_id IN (SELECT id FROM goals WHERE floor_id = ?)");
+      rename("UPDATE events SET actor = CASE actor $CASE END WHERE actor IN ($IN) AND floor_id = ?");
+      rename("UPDATE approvals SET actor = CASE actor $CASE END WHERE actor IN ($IN) AND floor_id = ?");
+    });
+  },
 ];
 
 type TaskPatch = Partial<Pick<TaskRow, "assignee" | "attempts" | "worker" | "session_id" | "feedback" | "summary" | "test_changes">>;
@@ -121,22 +152,67 @@ export class Store {
 
   // Floors
   addFloor(f: Pick<FloorRow, "name" | "repo" | "main_branch" | "test_command" | "setup_command" | "model">): FloorRow {
-    const id = this.write("INSERT INTO floors (name, repo, main_branch, test_command, setup_command, model) VALUES (?,?,?,?,?,?)",
-      f.name, f.repo, f.main_branch, f.test_command, f.setup_command, f.model);
+    const taken = [...this.floors().flatMap((x) => everyone(x.crew)), ...this.employees().map((e) => e.name)];
+    const id = this.write("INSERT INTO floors (name, repo, main_branch, test_command, setup_command, model, crew, position) VALUES (?,?,?,?,?,?,?,(SELECT coalesce(max(position), 0) + 1 FROM floors))",
+      f.name, f.repo, f.main_branch, f.test_command, f.setup_command, f.model, JSON.stringify(newCrew(taken)));
     return this.floor(id);
   }
   floor(id: number): FloorRow {
-    const row = this.one<FloorRow>("SELECT * FROM floors WHERE id = ?", id);
+    const row = this.one<any>("SELECT * FROM floors WHERE id = ?", id);
     if (!row) throw new Error("no such floor");
-    return row;
+    return this.toFloor(row);
   }
-  floors(): FloorRow[] { return this.all("SELECT * FROM floors ORDER BY id"); }
-  floorFor(repo: string): FloorRow | undefined { return this.one("SELECT * FROM floors WHERE repo = ? ORDER BY archived, id DESC LIMIT 1", repo); }
+  private toFloor = (r: any): FloorRow => ({ ...r, crew: JSON.parse(r.crew) as Crew });
+  floors(): FloorRow[] { return this.all<any>("SELECT * FROM floors ORDER BY position, id").map(this.toFloor); }
+  /** Floors that are open, in the owner's order. */
+  openFloors(): FloorRow[] { return this.floors().filter((f) => !f.archived); }
+  floorFor(repo: string): FloorRow | undefined { return this.floors().filter((f) => f.repo === repo).sort((a, b) => a.archived - b.archived || b.id - a.id)[0]; }
+  /** Put open floors in this order. */
+  orderFloors(ids: number[]): void {
+    const rest = this.floors().map((f) => f.id).filter((id) => !ids.includes(id));
+    [...ids, ...rest].forEach((id, i) => this.patch("floors", id, { position: i + 1 }));
+  }
   /** Floors the owner left, most recently used first. */
   pastFloors(): FloorRow[] {
-    return this.all("SELECT * FROM floors WHERE archived = 1 ORDER BY (SELECT max(ts) FROM events WHERE floor_id = floors.id) DESC, id DESC");
+    return this.all<any>("SELECT * FROM floors WHERE archived = 1 ORDER BY (SELECT max(ts) FROM events WHERE floor_id = floors.id) DESC, id DESC").map(this.toFloor);
   }
-  activeFloor(): FloorRow | undefined { return this.one("SELECT * FROM floors WHERE archived = 0 ORDER BY id DESC LIMIT 1"); }
+/** What the owner chose, for this floor or else for the company. */
+  setting(key: string, floorId = 0): Value {
+    const s = settingFor(key), get = (id: number) => this.one<{ value: string }>("SELECT value FROM settings WHERE floor_id = ? AND key = ?", id, key)?.value;
+    const raw = (floorId && !s.companyOnly ? get(floorId) : undefined) ?? get(0);
+    return raw === undefined ? s.default : JSON.parse(raw);
+  }
+  /** Only what differs from the default, by key. Floor 0 is the whole company. */
+  changedSettings(floorId: number): Record<string, Value> {
+    return Object.fromEntries(this.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE floor_id = ?", floorId).map((r) => [r.key, JSON.parse(r.value)]));
+  }
+  /** `null` goes back to the company's choice, or to the default. */
+  changeSetting(floorId: number, key: string, raw: unknown): void {
+    const s = settingFor(key);
+    if (floorId && s.companyOnly) throw new Error(`${s.label} is the same for the whole company`);
+    if (raw === null) this.write("DELETE FROM settings WHERE floor_id = ? AND key = ?", floorId, key);
+    else this.write("INSERT INTO settings (floor_id, key, value) VALUES (?,?,?) ON CONFLICT DO UPDATE SET value = excluded.value", floorId, key, JSON.stringify(checkValue(s, raw)));
+  }
+
+  // Work waiting for its floor
+  enqueue(floorId: number, w: NewWork): number {
+    return this.write("INSERT INTO queue (floor_id, kind, text, finish, mode, max_hours, max_tasks, max_contractors, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+      floorId, w.kind, w.text, w.finish, w.mode, w.max_hours, w.max_tasks, w.max_contractors, Date.now());
+  }
+  queue(floorId: number): QueuedRow[] { return this.all("SELECT * FROM queue WHERE floor_id = ? ORDER BY id", floorId); }
+  dequeue(id: number): void { this.write("DELETE FROM queue WHERE id = ?", id); }
+
+  // Valerie's desk
+  say(who: DeskRow["who"], text: string, offers: Offer[] = []): number { return this.write("INSERT INTO desk (ts, who, text, offers) VALUES (?,?,?,?)", Date.now(), who, text.slice(0, 6000), JSON.stringify(offers)); }
+  desk(limit = 60): DeskRow[] { return this.all<any>("SELECT * FROM desk ORDER BY id DESC LIMIT ?", limit).reverse().map((r) => ({ ...r, offers: JSON.parse(r.offers) })); }
+  updateOffers(deskId: number, offers: Offer[]): void { this.patch("desk", deskId, { offers: JSON.stringify(offers) }); }
+  clearDesk(): void { this.write("DELETE FROM desk"); this.meta("chief.session", null); }
+  meta(key: string, value?: string | null): string | null {
+    if (value === undefined) return this.one<{ value: string }>("SELECT value FROM meta WHERE key = ?", key)?.value ?? null;
+    if (value === null) this.write("DELETE FROM meta WHERE key = ?", key);
+    else this.write("INSERT INTO meta (key, value) VALUES (?,?) ON CONFLICT DO UPDATE SET value = excluded.value", key, value);
+    return value;
+  }
   updateFloor(id: number, fields: Partial<Pick<FloorRow, "name" | "main_branch" | "paused" | "archived" | "test_command" | "setup_command" | "start_command" | "model" | "brief">>): void { this.patch("floors", id, fields); }
 
   // Goals
@@ -190,6 +266,14 @@ export class Store {
     } catch (err) { this.db.exec("ROLLBACK"); throw err; }
     this.onChange();
   }
+  /** Tasks added while a goal is already running. They wait as proposed until approved. */
+  addTasks(goalId: number, tasks: PlannedTask[]): void {
+    const insert = this.db.prepare("INSERT INTO tasks (goal_id, key, title, description, done_when, status, deps, assignee, check_with) VALUES (?,?,?,?,?,'proposed',?,?,?)");
+    for (const t of tasks) insert.run(goalId, t.key, t.title, t.description, t.done_when, JSON.stringify(t.depends_on), t.assign_to ?? null, JSON.stringify(t.check_with ?? []));
+    this.onChange();
+  }
+  /** Forget tasks the owner did not accept. */
+  dropProposedTasks(goalId: number): void { this.write("DELETE FROM tasks WHERE goal_id = ? AND status = 'proposed'", goalId); }
   private toTask = (r: any): TaskRow => ({ ...r, deps: JSON.parse(r.deps), check_with: JSON.parse(r.check_with) });
   tasks(goalId: number): TaskRow[] { return this.all<any>("SELECT * FROM tasks WHERE goal_id = ? ORDER BY id", goalId).map(this.toTask); }
   task(id: number): TaskRow {

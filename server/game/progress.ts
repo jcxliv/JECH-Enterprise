@@ -1,4 +1,4 @@
-import { BUILDERS, MANAGER, REVIEWER } from "../core/roles.ts";
+import type { Crew } from "../core/names.ts";
 import type { Store } from "../core/store.ts";
 import type { GoalRow, Role, TaskRow } from "../core/types.ts";
 import type { Level, Person, Progress, Reward, Trophy } from "./types.ts";
@@ -24,7 +24,7 @@ export const rewards: Reward[] = [
   { id: "gold", level: 8, name: "Golden sign", about: "The floor's name in gold." },
 ];
 
-interface Merged { goal: GoalRow; tasks: TaskRow[]; /** Who advised on it, once each. */ advisers: string[]; clean: boolean[]; dropped: number; missionDone: boolean; at: number }
+interface Merged { crew: Crew; goal: GoalRow; tasks: TaskRow[]; /** Who advised on it, once each. */ advisers: string[]; clean: boolean[]; dropped: number; missionDone: boolean; at: number }
 const count = (m: Merged[]) => m.reduce((n, g) => n + g.tasks.length, 0);
 function bestStreak(m: Merged[]): number {
   let best = 0, now = 0;
@@ -52,6 +52,7 @@ export function levelFor(xp: number, step: number): Level {
 
 /** A floor's merged goals, oldest first, and the XP that is waiting for a merge. */
 function history(store: Store, floorId: number): { merged: Merged[]; pending: number } {
+  const { crew } = store.floor(floorId);
   const retried = new Set(store.blockedTasks(floorId));
   const names = new Map(store.employees().map((e) => [e.id, e.name])), advice = store.advice(floorId).filter((a) => a.status === "done");
   const merged: Merged[] = [];
@@ -62,7 +63,7 @@ function history(store: Store, floorId: number): { merged: Merged[]; pending: nu
     if (!kept && !waiting) continue;
     const all = store.tasks(goal.id), tasks = all.filter((t) => t.status === "done").sort((a, b) => (a.done_at ?? 0) - (b.done_at ?? 0));
     // Trying again after a task got stuck resets its count, so that alone would look like a first try.
-    const m: Merged = { goal, tasks, advisers: [...new Set(advice.filter((a) => a.goal_id === goal.id).map((a) => names.get(a.employee_id) ?? ""))].filter(Boolean), clean: tasks.map((t) => t.attempts === 0 && !retried.has(t.id)), dropped: all.length - tasks.length, missionDone: goal.mission_id !== null && store.mission(goal.mission_id).status === "complete", at: goal.merged_at ?? goal.created_at };
+    const m: Merged = { crew, goal, tasks, advisers: [...new Set(advice.filter((a) => a.goal_id === goal.id && a.trigger !== "scout").map((a) => names.get(a.employee_id) ?? ""))].filter(Boolean), clean: tasks.map((t) => t.attempts === 0 && !retried.has(t.id)), dropped: all.length - tasks.length, missionDone: goal.mission_id !== null && store.mission(goal.mission_id).status === "complete", at: goal.merged_at ?? goal.created_at };
     if (!tasks.length) continue;
     if (kept) merged.push(m);
     else pending += earned(m).reduce((n, [, xp]) => n + xp, 0) - (goal.status === "running" ? XP.goal : 0);
@@ -71,7 +72,7 @@ function history(store: Store, floorId: number): { merged: Merged[]; pending: nu
   return { merged, pending };
 }
 /** Hired people work on several floors, so their record adds up across the company. */
-function people(store: Store): Record<string, Person> {
+export function people(store: Store): Record<string, Person> {
   const all = store.floors().flatMap((f) => history(store, f.id).merged), pay = all.flatMap(earned);
   return Object.fromEntries(store.employees().map((e) => [e.name, {
     ...levelFor(pay.reduce((n, [who, xp]) => n + (who === e.name ? xp : 0), 0), STEP.agent),
@@ -86,7 +87,8 @@ function people(store: Store): Record<string, Person> {
  */
 export function progress(store: Store, floorId: number): Progress {
   const { merged, pending } = history(store, floorId);
-  const agents = [[MANAGER, "manager"], ...BUILDERS.map((b) => [b, "builder"]), [REVIEWER, "reviewer"]] as [string, Exclude<Role, "adviser">][];
+  const { crew } = store.floor(floorId);
+  const agents = [[crew.manager, "manager"], ...crew.builders.map((b) => [b, "builder"]), [crew.reviewer, "reviewer"]] as [string, Exclude<Role, "adviser">][];
   const all = merged.flatMap(earned), tasks = count(merged);
   return {
     people: people(store),
@@ -106,5 +108,5 @@ export function progress(store: Store, floorId: number): Progress {
 }
 
 function earned(m: Merged): [who: string | null, xp: number][] {
-  return [[MANAGER, XP.goal], ...m.tasks.flatMap((t, i): [string | null, number][] => [[t.worker, XP.task + (m.clean[i] ? XP.firstTry : 0)], [REVIEWER, XP.review]]), ...m.advisers.map((a): [string, number] => [a, XP.advice])];
+  return [[m.crew.manager, XP.goal], ...m.tasks.flatMap((t, i): [string | null, number][] => [[t.worker, XP.task + (m.clean[i] ? XP.firstTry : 0)], [m.crew.reviewer, XP.review]]), ...m.advisers.map((a): [string, number] => [a, XP.advice])];
 }

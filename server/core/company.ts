@@ -1,4 +1,4 @@
-import { progress } from "../game/progress.ts";
+import { people } from "../game/progress.ts";
 import type { Floor } from "./floor.ts";
 import { checkJob, checkName, MAX_STAFF, presets } from "./staff.ts";
 import type { Store } from "./store.ts";
@@ -56,13 +56,13 @@ export class Company {
     this.store.setNotes(e.id, floorId, notes.trim());
   }
 
-  /** Everyone employed, and this floor's contractors, past ones included so they can be offered a job. */
-  view(row: FloorRow, floor?: Floor): StaffView[] {
-    const xp = progress(this.store, row.id).people;
-    const here = new Set(this.store.goals(row.id).map((g) => g.id));
+  /** Everyone employed. With a floor, also its contractors, past ones included so they can be offered a job. */
+  view(row: FloorRow | null, open: Iterable<Floor> = []): StaffView[] {
+    const xp = people(this.store), floors = [...open];
+    const here = new Set(row ? this.store.goals(row.id).map((g) => g.id) : []);
     return this.store.employees()
       .filter((e) => e.kind === "full" ? e.status !== "left" : e.status !== "proposed" && e.goal_id !== null && here.has(e.goal_id))
-      .map((e) => ({ ...e, floors: this.store.floorsOf(e.id), working: floor?.isWorking(e.name) ?? false, notes: this.store.notes(e.id, row.id), ...xp[e.name]! }));
+      .map((e) => ({ ...e, floors: this.store.floorsOf(e.id), working: floors.some((f) => f.isWorking(e.name)), notes: row ? this.store.notes(e.id, row.id) : "", ...xp[e.name]! }));
   }
 
   private runs(v: unknown): Runs {

@@ -19,9 +19,9 @@ export function assertTransition(from: TaskStatus, to: TaskStatus): void {
 export const MAX_TASKS = 12;
 
 /** Check a manager's plan before a person sees it. Returns a clean copy. */
-export function validatePlan(raw: unknown): PlannedTask[] {
+export function validatePlan(raw: unknown, most = MAX_TASKS, existing: string[] = []): PlannedTask[] {
   if (!Array.isArray(raw) || raw.length === 0) throw new Error("the plan needs at least one task");
-  if (raw.length > MAX_TASKS) throw new Error(`the plan has ${raw.length} tasks; the limit is ${MAX_TASKS}`);
+  if (raw.length > most) throw new Error(`the plan has ${raw.length} tasks; the limit is ${most}`);
   const tasks = raw.map((t: any, i): PlannedTask => {
     const field = (name: string) => {
       const value = typeof t?.[name] === "string" ? t[name].trim() : "";
@@ -37,11 +37,12 @@ export function validatePlan(raw: unknown): PlannedTask[] {
   const byKey = new Map(tasks.map((t) => [t.key, t]));
   if (byKey.size !== tasks.length) throw new Error("task keys must be unique");
   for (const t of tasks) for (const d of t.depends_on) {
-    if (!byKey.has(d)) throw new Error(`task "${t.key}" depends on unknown task "${d}"`);
+    if (!byKey.has(d) && !existing.includes(d)) throw new Error(`task "${t.key}" depends on unknown task "${d}"`);
   }
+  for (const t of tasks) if (existing.includes(t.key)) throw new Error(`there is already a task called "${t.key}"; choose another key`);
   const state = new Map<string, "open" | "closed">();
   const visit = (key: string) => {
-    if (state.get(key) === "closed") return;
+    if (state.get(key) === "closed" || !byKey.has(key)) return;
     if (state.get(key) === "open") throw new Error(`the plan has a dependency loop at "${key}"`);
     state.set(key, "open");
     byKey.get(key)!.depends_on.forEach(visit);

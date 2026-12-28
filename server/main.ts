@@ -5,7 +5,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { claudeEngine } from "./agents/claude.ts";
 import { App } from "./app.ts";
-import { Floor, type Caller } from "./core/floor.ts";
+import { Chief } from "./core/chief.ts";
+import { Floor } from "./core/floor.ts";
+import { Office } from "./core/office.ts";
 import { runSandboxed, sandboxTools } from "./core/sandbox.ts";
 import { Store } from "./core/store.ts";
 import { PlatformMcp } from "./mcp/server.ts";
@@ -25,9 +27,9 @@ if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(24).toString("base6
 const key = readFileSync(keyFile, "utf8").trim();
 
 const store = new Store(join(secret, "jech.db"));
-const mcp = new PlatformMcp<Caller>(Floor.tools());
+const mcp = new PlatformMcp<any>([...Floor.tools(), ...Chief.tools()]);
 await mcp.listen();
-const app = new App({ store, engine: claudeEngine, mcp, runCommand: runSandboxed, workRoot: join(home, "work"), sandboxed: tools.socat }, key, join(import.meta.dirname, "..", "dist"));
+const app = new App({ store, office: new Office(store), engine: claudeEngine, mcp, runCommand: runSandboxed, workRoot: join(home, "work"), sandboxed: tools.socat }, key, join(import.meta.dirname, "..", "dist"));
 const port = await app.start(Number(process.env.JECH_PORT ?? 4747));
 console.log(`JECH Enterprise is open. Visit:\n\n  http://localhost:${port}/?key=${key}\n\nPress Ctrl+C to close. Work in progress is kept.`);
 

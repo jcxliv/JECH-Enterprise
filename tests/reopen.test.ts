@@ -20,8 +20,8 @@ async function open(t: TestContext) {
   const url = `http://localhost:${await app.start(0)}/api/`;
   t.after(() => app.close());
   const headers = { cookie: "jech_key=k", "content-type": "application/json" };
-  const post = async (path: string, body: unknown = {}) => { const r = await fetch(url + path, { method: "POST", headers, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json() as any) }; };
-  const state = async () => { const r = await fetch(`${url}stream`, { headers }), rd = r.body!.getReader(); const s = JSON.parse(new TextDecoder().decode((await rd.read()).value).split("\n\n")[0]!.slice(6)); await rd.cancel(); return s; };
+  const post = async (path: string, body: unknown = {}, floor = 1) => { const r = await fetch(`${url}${path}?floor=${floor}`, { method: "POST", headers, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json() as any) }; };
+  const state = async (floor = 1) => { const r = await fetch(`${url}stream?floor=${floor}`, { headers }), rd = r.body!.getReader(); const s = JSON.parse(new TextDecoder().decode((await rd.read()).value).split("\n\n")[0]!.slice(6)); await rd.cancel(); return s; };
   const until = async (what: string, get: (s: any) => any) => { for (let i = 0; i < 400; i++) { const v = get(await state()); if (v) return v; await new Promise((r) => setTimeout(r, 25)); } throw new Error(`timed out: ${what}`); };
   const goal = async () => { await post("goal", { text: "Add a" }); for (const kind of ["plan", "merge"]) await post(`approvals/${(await until(kind, (s) => s.approvals.find((a: any) => a.kind === kind))).id}`, { ok: true }); };
   return { ...ctx, post, state, goal };
@@ -46,11 +46,11 @@ test("reopening a project brings back its history and XP, by click or by typing 
   assert.equal(store.pastFloors().length, 0);
 });
 
-test("only one floor is open at a time, and a floor with work in progress cannot be left", async (t) => {
+test("a project is open once, and a floor with work in progress cannot be left", async (t) => {
   const { repo, post } = await open(t);
   await post("floors/1/open");
-  assert.match((await post("floors", form(repo))).error, /one floor open at a time/);
-  assert.match((await post("floors/1/open")).error, /one floor open at a time/);
+  assert.match((await post("floors", form(repo))).error, /already open/);
+  assert.match((await post("floors/1/open")).error, /already open/);
   await post("mission", { text: "x", finish: "y", mode: "milestone", maxHours: 1, maxTasks: 2 });
   assert.match((await post("floor/leave")).error, /current work first/);
 });
@@ -76,7 +76,7 @@ test("floors split by the earlier version are joined again", (t) => {
   mkdirSync(join(process.env.HOME!, ".jech", "tests"), { recursive: true });
   const file = join(process.env.HOME!, ".jech", "tests", `split-${process.pid}.db`);
   // Take away what later versions added, to get a database as version 1 left it.
-  db.exec(`DROP TABLE employee_floors; DROP TABLE employees; DROP TABLE advice; ALTER TABLE floors DROP COLUMN brief;
+  db.exec(`DROP TABLE employee_floors; DROP TABLE employees; DROP TABLE advice; DROP TABLE settings; DROP TABLE queue; DROP TABLE desk; DROP TABLE meta; ALTER TABLE floors DROP COLUMN crew; ALTER TABLE floors DROP COLUMN position; ALTER TABLE floors DROP COLUMN brief;
     ALTER TABLE missions DROP COLUMN max_contractors; ALTER TABLE tasks DROP COLUMN assignee; ALTER TABLE tasks DROP COLUMN check_with;
     PRAGMA user_version = 1; VACUUM INTO '${file}'`);
   store.close();
@@ -86,5 +86,5 @@ test("floors split by the earlier version are joined again", (t) => {
   assert.deepEqual(joined.goals(other).map((g) => g.id), [gq]);
   assert.equal(joined.events(three).length, 1);
   assert.throws(() => joined.floor(one), /no such floor/);
-  assert.equal(joined.activeFloor()!.id, three);
+  assert.equal(joined.openFloors()[0]!.id, three);
 });

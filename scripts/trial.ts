@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { claudeEngine } from "../server/agents/claude.ts";
 import { Company } from "../server/core/company.ts";
 import { Floor, type Caller } from "../server/core/floor.ts";
+import { Office } from "../server/core/office.ts";
 import { runSandboxed, sandboxTools } from "../server/core/sandbox.ts";
 import { Store } from "../server/core/store.ts";
 import { PlatformMcp } from "../server/mcp/server.ts";
@@ -24,7 +25,7 @@ await mcp.listen();
 mkdirSync(join(dir, "work"));
 const sandboxed = sandboxTools().socat;
 console.log(`sandboxed shell: ${sandboxed}`);
-const floor = await Floor.open(row, { store, engine: claudeEngine, mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed });
+const floor = await Floor.open(row, { store, office: new Office(store), engine: claudeEngine, mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed });
 
 let seen = 0;
 const asked: string[] = [];
@@ -70,7 +71,7 @@ await floor.close(); await mcp.close();
 console.log("owner was asked:", asked);
 console.log("usage:", floor.usage);
 if (staffed) {
-  for (const e of company.view(store.floor(1), floor)) console.log(`${e.name}, ${e.title} [${e.kind}, ${e.status}] ${e.count} done, ${e.xp} XP${e.why ? `\n   why: ${e.why}` : ""}${e.notes ? `\n   notes: ${e.notes}` : ""}`);
+  for (const e of company.view(store.floor(1), [floor])) console.log(`${e.name}, ${e.title} [${e.kind}, ${e.status}] ${e.count} done, ${e.xp} XP${e.why ? `\n   why: ${e.why}` : ""}${e.notes ? `\n   notes: ${e.notes}` : ""}`);
   for (const a of store.advice(1).reverse()) console.log(`advice (${a.trigger}) from ${store.employee(a.employee_id).name}: ${a.status}. ${a.summary}\n${a.findings.map((f) => `   [${f.level}] ${f.what} (${f.where})`).join("\n")}`);
 }
 console.log(execFileSync("git", ["log", "--graph", "--format=%h %an: %s", "main"], { cwd: repo, encoding: "utf8" }));

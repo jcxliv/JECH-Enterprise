@@ -16,6 +16,10 @@ export interface AgentStart {
   /** Resume this session instead of starting a new one. */
   resume?: string;
   model?: string;
+  /** How long to think: low, medium, high, xhigh or max. */
+  effort?: string;
+  /** Stop after this many steps. */
+  maxTurns?: number;
   instructions?: string;
   permissionMode?: "manual" | "acceptEdits" | "plan";
   allowedTools?: string[];

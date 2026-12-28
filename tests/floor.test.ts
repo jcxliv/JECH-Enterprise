@@ -14,7 +14,7 @@ function build(t: FakeTurn, key: string) {
 /** A well-behaved team, with room to override one role. */
 const team = (tasks: unknown[], over: Partial<Record<FakeTurn["role"], Script>> = {}): Script => async (t) => {
   if (over[t.role]) return over[t.role]!(t);
-  if (t.role === "manager" && t.prompt.includes("failed this task twice")) return "Let them finish it.";
+  if (t.role === "manager" && t.prompt.includes("times without success")) return "Let them finish it.";
   if (t.role === "manager") { const r = await t.call("propose_plan", { summary: "Simple", tasks }); assert.equal(r.error, false, r.text); return; }
   if (t.role === "reviewer") { await t.call("review", { approved: true, notes: "Good" }); return; }
   build(t, keyOf(t)!);

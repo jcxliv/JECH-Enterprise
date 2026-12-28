@@ -26,7 +26,7 @@ async function staffed(t: Parameters<typeof setup>[0], script: Script, hires: Re
   const ctx = await setup(t, script, over), company = new Company(ctx.store);
   const hired = hires.map((h) => company.hire(ctx.store.floor(1), h));
   ctx.floor.staffChanged();
-  return { ...ctx, company, hired, view: () => company.view(ctx.store.floor(1), ctx.floor) };
+  return { ...ctx, company, hired, view: () => company.view(ctx.store.floor(1), [ctx.floor]) };
 }
 const mission = (mode: Mode, over = {}) => ({ text: "Big", finish: "a and b exist", mode, maxHours: 5, maxTasks: 10, ...over });
 const contract = { title: "Database expert", brief: "Knows how to design tables and move data safely.", why: "Nobody here knows databases." };
@@ -53,7 +53,7 @@ test("a hired maker gets the task meant for them, and is held to the same checks
   assert.equal(seen.a, "Tess");
   assert.ok(["Robin", "Sam"].includes(seen.b!));
   assert.deepEqual(tools, ["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash"]);
-  assert.deepEqual(theirTools, ["mcp__jech__ask_owner", "mcp__jech__ask_manager", "mcp__jech__report_done"]);
+  assert.deepEqual(theirTools, ["mcp__jech__ask_owner", "mcp__jech__ask_manager", "mcp__jech__report_done", "mcp__jech__investigate"]);
   assert.ok(refused.every((r) => r.error), "hired people cannot plan, hire or approve");
   assert.equal(store.events(1).filter((e) => e.actor === "Quinn" && e.type === "approved").length, 2, "Quinn reviewed both");
   assert.equal(view()[0]!.xp, 25);
@@ -97,7 +97,7 @@ test("a plan can bring in a contractor, who starts only after approval and leave
   }));
   await floor.startGoal("x");
   const plan = await waitFor(store, floor, "plan");
-  assert.match(offered, /bring in a contractor for it, at most 3[\s\S]*without being asked/);
+  assert.match(offered, /add up to 3 to a plan[\s\S]*without being asked/);
   assert.equal(plan.payload.staffing, "I need someone who knows databases.");
   const [c] = plan.payload.contractors;
   assert.equal(c.why, contract.why);
@@ -150,14 +150,14 @@ test("a task that fails twice can go to someone better, with the owner's say", a
   let asked = "";
   const script = crew({
     manager: async (m) => {
-      if (!m.prompt.includes("failed this task twice")) { assert.ok((await m.call("get_help", { contractor: contract })).error, "only when a task is failing"); await m.call("propose_plan", { summary: "s", tasks: [task("a")] }); return; }
+      if (!m.prompt.includes("tried this task 2 times without success")) { assert.ok((await m.call("get_help", { contractor: contract })).error, "only when a task is failing"); await m.call("propose_plan", { summary: "s", tasks: [task("a")] }); return; }
       asked = m.prompt;
       await m.call("get_help", { contractor: contract });
     },
     builder: async (b) => {
       tries.push(nameOf(b));
       b.write("math.js", tries.length < 3 ? `broken ${tries.length}` : "exports.one = () => 1;\n");
-      if (tries.length === 3) { assert.equal(b.resumed, false); assert.match(b.prompt, /tried this twice[\s\S]*already holds the earlier work/); b.write("a.js", ""); }
+      if (tries.length === 3) { assert.equal(b.resumed, false); assert.match(b.prompt, /tried this without success[\s\S]*already holds the earlier work/); b.write("a.js", ""); }
       await b.call("report_done", { summary: "x" });
     },
   });
@@ -177,7 +177,7 @@ test("a task that fails twice can go to someone better, with the owner's say", a
 test("if the owner refuses a contractor, the same builder gets the last try and then it comes to the owner", async (t) => {
   const tries: string[] = [];
   const { floor, store } = await staffed(t, crew({
-    manager: async (m) => { await (m.prompt.includes("failed this task twice") ? m.call("get_help", { contractor: contract }) : m.call("propose_plan", { summary: "s", tasks: [task("a")] })); },
+    manager: async (m) => { await (m.prompt.includes("tried this task 2 times without success") ? m.call("get_help", { contractor: contract }) : m.call("propose_plan", { summary: "s", tasks: [task("a")] })); },
     builder: async (b) => { tries.push(nameOf(b)); b.write("math.js", `broken ${tries.length}`); await b.call("report_done", { summary: "x" }); },
   }));
   await floor.startGoal("x");
@@ -342,7 +342,7 @@ test("the owner's staffing choices are checked", async (t) => {
   assert.equal(company.hire(row, { preset: "tests", name: "Max", access: "adviser", runs: "finish" }).access, "maker", "a preset's access cannot be changed");
   company.letGo(hired[0]!, row);
   assert.throws(hire({ name: "Tess" }), /used to/, "history keeps the name");
-  for (const name of ["Abe", "Bea", "Cy", "Deb", "Eli"]) company.hire(row, { preset: "writer", name });
+  for (const name of ["Abe", "Bo", "Cy", "Deb", "Eli"]) company.hire(row, { preset: "writer", name });
   assert.throws(hire({}), /desks for 6/);
 });
 

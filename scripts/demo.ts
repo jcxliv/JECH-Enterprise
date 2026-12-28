@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { App } from "../server/app.ts";
 import { Floor, type Caller } from "../server/core/floor.ts";
+import { Office } from "../server/core/office.ts";
 import { runSandboxed } from "../server/core/sandbox.ts";
 import { presets } from "../server/core/staff.ts";
 import { Store } from "../server/core/store.ts";
@@ -33,7 +34,7 @@ function seedHistory() {
     { goal: "Show when a note was last changed", days: 2, tasks: [["Last changed date", "Sam", 0]] },
     { goal: "Print a note as plain text", days: 1, tasks: [["Plain text format", "Sam", 0], ["Print command", "Robin", 2], ["Tests for odd notes", "Maya", 0]] },
   ];
-  const floor = store.activeFloor()!.id;
+  const floor = store.openFloors()[0]!.id;
   past[1]!.tasks.push(["Safe file format", "Billie", 0]);
   past[2]!.tasks.push(["Tests for sorting", "Maya", 0]);
   past[3]!.tasks.push(["Tests for dates", "Maya", 0]);
@@ -71,7 +72,7 @@ function seedStaff(floor: number) {
   hire("tests", "Maya", floor, "- Tests run with `npm test`, and each file in test/ covers one feature.\n- A note's text is trimmed before it is saved.");
   const kofi = hire("experience", "Kofi", floor);
   hire("writer", "Nia", store.addFloor({ name: "recipe-box", repo: createSample(join(dir, "recipe-box")), main_branch: "main", test_command: "npm test", setup_command: "", model: "sonnet" }).id);
-  store.updateFloor(store.activeFloor()!.id, { archived: 1 });
+  store.updateFloor(store.openFloors()[0]!.id, { archived: 1 });
   const billie = store.addEmployee({ name: "Billie", title: "Data storage expert", brief: "Knows how to keep files safe when a program stops halfway, and how to read old versions of a file.", why: "Nobody here has worked with files that must survive a crash.", access: "maker", runs: "asked", kind: "contract", status: "left", goal_id: goals[1]!.id }, floor).id;
   store["patch"]("employees", billie, { created_at: ago(5), left_at: ago(5) });
   const said = (who: number, goal: number, summary: string, findings: Finding[]) => {
@@ -224,7 +225,7 @@ if (!process.argv.includes("--new")) seedHistory();
 const mcp = new PlatformMcp<Caller>(Floor.tools());
 await mcp.listen();
 mkdirSync(join(dir, "work"));
-const app = new App({ store, engine, mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed: true }, "demo", join(import.meta.dirname, "..", "dist"));
+const app = new App({ store, office: new Office(store), engine, mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed: true }, "demo", join(import.meta.dirname, "..", "dist"));
 const port = await app.start(Number(process.env.JECH_PORT ?? 4748));
 console.log(`Demo floor (no Claude usage): http://localhost:${port}/?key=demo`);
 for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, async () => { await app.close(); await mcp.close(); rmSync(dir, { recursive: true, force: true }); process.exit(0); });

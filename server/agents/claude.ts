@@ -22,6 +22,8 @@ export function claudeArgs(o: AgentStart, sessionId: string): string[] {
   ];
   args.push(...(o.resume ? ["--resume", o.resume] : ["--session-id", sessionId]));
   if (o.model) args.push("--model", o.model);
+  if (o.effort) args.push("--effort", o.effort);
+  if (o.maxTurns) args.push("--max-turns", String(o.maxTurns));
   if (o.instructions) args.push("--append-system-prompt", o.instructions);
   if (o.allowedTools?.length) args.push("--allowedTools", o.allowedTools.join(","));
   if (o.tools) args.push("--tools", o.tools.join(","));
