@@ -52,7 +52,7 @@ export const record: Record<Role, (n: number) => string> = {
   reviewer: (n) => `${count(n, "merged task")} reviewed`, adviser: (n) => `${count(n, "merged goal")} advised on`,
 };
 export const accessWords: Record<Access, { name: string; short: string; long: string }> = {
-  maker: { name: "Maker", short: "Changes files", long: "Builds things. Works in a separate folder, and every change is tested and reviewed, just like everyone's." },
+  maker: { name: "Maker", short: "Changes files", long: "Builds things. Works in a separate folder, and every change is checked and reviewed, just like everyone's." },
   adviser: { name: "Adviser", short: "Only reads", long: "Reads the project and gives an opinion. Can't change any file, and never holds up a merge." },
 };
 export const runWords: Record<Runs, { short: string; long: string }> = {

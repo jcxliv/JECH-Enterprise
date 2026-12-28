@@ -18,7 +18,7 @@ export function Gallery({ s }: { s: OpenState }) {
       <section className="frame tm-top">
         <a className="tm-back" href={link(s).team}>Back to the team</a>
         <h2 tabIndex={-1}>Who do you need?</h2>
-        <p><b>Makers</b> change files, and their work is tested and reviewed like everyone's. <b>Advisers</b> only read the project and give an opinion.</p>
+        <p><b>Makers</b> change files, and their work is checked and reviewed like everyone's. <b>Advisers</b> only read the project and give an opinion.</p>
         <p className="tm-soft">Hiring by itself costs nothing. People use your Claude plan only while they work, and they work only when needed.</p>
         {isFull(s) && <Full s={s} />}
       </section>

@@ -14,8 +14,8 @@ import { accessWords, coreTeam, crewOf, hiredOne, isFull, link, record, triggerW
 
 const coreJobs: Record<string, (name: string) => string> = {
   manager: (name) => `Plans every goal, answers the builders' questions, and decides who gets which task. ${name} can read the project but not change it.`,
-  builder: () => "Takes any task that is not given to a specialist. Works in a separate folder, and every change is tested and reviewed.",
-  reviewer: (name) => `Checks every change after its tests pass, and sends it back if something is wrong. ${name} can read the project but not change it.`,
+  builder: () => "Takes any task that is not given to a specialist. Works in a separate folder, and every change is checked and reviewed.",
+  reviewer: (name) => `Checks every change before it counts, and sends it back if something is wrong. ${name} can read the project but not change it.`,
 };
 
 export function PersonPage({ s, name, say }: { s: OpenState; name: string; say: (text: string) => void }) {
