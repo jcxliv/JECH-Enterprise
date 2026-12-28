@@ -1,3 +1,4 @@
+import { framed, type EmblemId } from "./emblems.ts";
 import { textWidth, write } from "./font.ts";
 import { dark, INK, light, mix, Pix } from "./pix.ts";
 
@@ -198,6 +199,8 @@ export const cat = (frame: number): Thing => make(32, 20, 16, 17, (p) => {
 });
 
 // Things that hang on walls. Their point is the middle.
+/** What this floor is for, on its wall. */
+export const kindPoster = (id: EmblemId): Thing => make(21, 21, 10, 10, (p) => framed(p, -8, -8, id), false);
 export function decor(id: string, now: Date): Thing {
   if (id === "clock") return clock(now.getHours(), now.getMinutes());
   if (id === "whiteboard") return whiteboard();

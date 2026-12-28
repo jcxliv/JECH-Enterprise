@@ -11,7 +11,7 @@ export function LobbyScene({ s, talk }: { s: LobbyState; /** The owner clicked V
   const open = new Set(s.building.map((f) => f.id));
   const data: LobbyData = {
     busy: s.chiefBusy, needs: s.needs.length, lamps: s.building.map((f) => colors[lampOf(f, s.office)]).reverse(),
-    ideas: s.desk.reduce((n, d) => n + d.offers.filter((o) => o.status === "open" && open.has(o.floorId)).length, 0),
+    ideas: s.desk.reduce((n, d) => n + d.offers.filter((o) => o.status === "open" && (o.action !== "work" || open.has(o.floorId))).length, 0),
     guests: s.staff.filter((e) => e.kind === "full" && !e.floors.some((id) => open.has(id))).map(({ name, title }) => ({ name, title })),
   };
   const show = (scene: Live | undefined) => scene?.update(data);

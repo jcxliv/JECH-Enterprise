@@ -1,4 +1,5 @@
 import type { AgentState, OpenState, StaffView, State } from "../api.ts";
+import { titleHere } from "../building/kind.tsx";
 import { isScout } from "../floor/doing.ts";
 import { at } from "../place.ts";
 import type { Access, AdviceTrigger, Role, Runs } from "../../../server/core/types.ts";
@@ -20,7 +21,7 @@ export function crewOf(s: OpenState) {
   return { manager, reviewer, builders: list(builders), either: list(builders, "disjunction") };
 }
 export function coreTeam(s: OpenState): Someone[] {
-  return s.progress.agents.map((p) => ({ ...p, now: s.agents.find((a) => a.name === p.name) }));
+  return s.progress.agents.map((p) => ({ ...p, title: titleHere(s.floor.kind, p.title), now: s.agents.find((a) => a.name === p.name) }));
 }
 export const hiredOne = (s: OpenState, e: StaffView): Someone =>
   ({ name: e.name, title: e.title, role: e.access === "maker" ? "builder" : "adviser", count: e.count, xp: e.xp, level: e.level, from: e.from, to: e.to, now: s.agents.find((a) => a.name === e.name), staff: e });
@@ -51,7 +52,7 @@ export const record: Record<Role, (n: number) => string> = {
   reviewer: (n) => `${count(n, "merged task")} reviewed`, adviser: (n) => `${count(n, "merged goal")} advised on`,
 };
 export const accessWords: Record<Access, { name: string; short: string; long: string }> = {
-  maker: { name: "Maker", short: "Changes files", long: "Builds things. Works in a separate folder, and every change is tested and reviewed, just like everyone's." },
+  maker: { name: "Maker", short: "Changes files", long: "Builds things. Works in a separate folder, and every change is checked and reviewed, just like everyone's." },
   adviser: { name: "Adviser", short: "Only reads", long: "Reads the project and gives an opinion. Can't change any file, and never holds up a merge." },
 };
 export const runWords: Record<Runs, { short: string; long: string }> = {

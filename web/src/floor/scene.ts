@@ -2,8 +2,9 @@ import { Sprite } from "pixi.js";
 import type { Crew } from "../../../server/core/names.ts";
 import type { AgentState } from "../../../server/core/types.ts";
 import type { Progress } from "../../../server/game/types.ts";
+import { isEmblem } from "./emblems.ts";
 import { fit, plain, textWidth } from "./font.ts";
-import { battery, beacon, boards, bookcase, cat, changing, decor, doorSign, elevator, nameSign, readingLamp, rewardOf, screenLight, stringLights, tank, thing, tray, trophyCase } from "./furniture.ts";
+import { battery, beacon, boards, bookcase, cat, changing, decor, doorSign, elevator, kindPoster, nameSign, readingLamp, rewardOf, screenLight, stringLights, tank, thing, tray, trophyCase } from "./furniture.ts";
 import { layouts, postsOf, type Post } from "./layout.ts";
 import { Seats } from "./seats.ts";
 import { sprite, Stage, type Placer } from "./stage.ts";
@@ -16,6 +17,8 @@ import { paintLight, paintRooms, paperOf, phaseOf, wallStrip, wallTone } from ".
 export interface SceneData {
   agents: AgentState[]; power: number | null; paused: boolean; finished: number; waiting: number;
   name?: string; who?: string | null; progress?: Progress;
+  /** What the floor is for. It hangs on the wall. */
+  kind?: string;
   /** People hired since the owner last looked at the floor. They walk in and are welcomed. */
   hires?: string[];
 }
@@ -85,7 +88,7 @@ export async function createScene(host: HTMLElement, kind: keyof typeof layouts,
     for (const p of people.values()) { const at = p.station?.seat === "desk" ? p.station : null, c = at ? SCREEN[p.state.activity] : undefined; slot(`screen${p.state.name}`, c ? `${c}${at!.x}` : "", () => (c ? screenLight(c) : null), at?.x ?? 0, (at?.y ?? 0) + 9, (at?.y ?? 0) + 9.1); }
     const reading = [...people.values()].some((p) => p.station === layout.reading), lamp = layout.things.find((t) => t.id === "readlamp")!;
     slot("readlamp", String(reading), () => readingLamp(reading), lamp.x, lamp.y);
-    for (const [i, d] of layout.decor.entries()) slot(`decor${i}`, d.id === "clock" ? `${now.getHours()}:${now.getMinutes()}` : "", () => decor(d.id, now), d.x, d.y, (d.y > room.y ? room.y + room.wall : 0) + 0.1);
+    for (const [i, d] of layout.decor.entries()) slot(`decor${i}`, d.id === "clock" ? `${now.getHours()}:${now.getMinutes()}` : d.id === "poster1" ? data.kind ?? "" : "", () => (d.id === "poster1" && data.kind && isEmblem(data.kind) ? kindPoster(data.kind) : decor(d.id, now)), d.x, d.y, (d.y > room.y ? room.y + room.wall : 0) + 0.1);
     slot("lights", `${has("lights")}${evening && !data.paused}`, () => (has("lights") ? stringLights(room.w, evening && !data.paused) : null), room.x, room.y + 2, room.y + room.wall + 0.2);
   };
   const widths = new Map<string, number>();

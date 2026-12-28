@@ -46,8 +46,8 @@ let homes: { name: string; path: string }[] | undefined;
 function windowsHomes(): { name: string; path: string }[] {
   if (homes) return homes;
   try {
-    homes = readdirSync("/mnt/c/Users", { withFileTypes: true }).filter((f) => f.isDirectory() && !/^(Public|Default.*|All Users|desktop.ini)$/i.test(f.name) && existsSync(join("/mnt/c/Users", f.name, "Desktop")))
-      .flatMap((f) => { const p = join("/mnt/c/Users", f.name); return [{ name: "Windows home", path: p }, { name: "Windows Documents", path: join(p, "Documents") }]; });
+    homes = readdirSync("/mnt/c/Users", { withFileTypes: true }).filter((f) => f.isDirectory() && !/^(Public|Default.*|All Users|desktop.ini)$/i.test(f.name) && existsSync(join("/mnt/c/Users", f.name, "AppData")))
+      .flatMap((f) => { const p = join("/mnt/c/Users", f.name); return [{ name: "Windows home", path: p }, { name: "Windows Documents", path: join(p, "Documents") }, { name: "OneDrive Documents", path: join(p, "OneDrive", "Documents") }]; });
   } catch { homes = []; }
   return homes;
 }

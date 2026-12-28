@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CHIEF, everyone } from "../../../server/core/names.ts";
 import { post, type FloorCard, type LobbyState } from "../api.ts";
-import { lampOf, needsWords, stateWords } from "../building/words.ts";
+import { checkWords, family, isDepartment, KindTag } from "../building/kind.tsx";
+import { lampOf, needsWords, stateWords, threadOf } from "../building/words.ts";
 import { inAWord, waitsForTurn } from "../floor/doing.ts";
+import { Emblem } from "../game/Art.tsx";
 import { Portrait } from "../game/Portrait.tsx";
 import { useLooks } from "../game/looks.ts";
 import { at, settingsAt } from "../place.ts";
 import { useWide } from "../project/data.ts";
-import { count, firstLine, names } from "../project/words.ts";
+import { atTime, count, firstLine, names } from "../project/words.ts";
 import { useAction } from "../ui/useAction.tsx";
 import { cutaway, SLICE, type Slice } from "./cutaway.ts";
 import { talk } from "./Valerie.tsx";
 
 function Picture({ f, w, hour }: { f: Slice; w: number; hour: number }) {
   const ref = useRef<HTMLCanvasElement>(null), looks = useLooks();
-  const key = JSON.stringify([f.people.map((p) => [p.name, p.activity, waitsForTurn(p)]), f.paused, f.problem, f.id]);
+  const key = JSON.stringify([f.people.map((p) => [p.name, p.activity, waitsForTurn(p)]), f.paused, f.problem, f.id, f.kind]);
   const pix = useMemo(() => cutaway(f, w, hour), [key, w, hour, looks]);
   useEffect(() => { ref.current!.getContext("2d")!.drawImage(pix.canvas, 0, 0); }, [pix]);
   return <canvas ref={ref} className="slice" width={w} height={SLICE} aria-hidden />;
@@ -24,6 +26,8 @@ function withVisitors(s: LobbyState, f: FloorCard): Slice {
   const known = new Set([...everyone(f.crew), ...s.staff.map((e) => e.name)]);
   return { ...f, people: f.people.map((p) => { const visitor = !known.has(p.name); return { ...p, visitor, activity: visitor && p.role === "adviser" && p.activity === "reviewing" ? "reading" : p.activity }; }) };
 }
+/** The end of a long path, which is the part that tells folders apart. */
+const tail = (path: string) => { const parts = path.split(/[\\/]/), mark = path.includes("\\") ? "\\" : "/"; return path.length > 36 && parts.length > 3 ? `…${mark}${parts.slice(-2).join(mark)}` : path; };
 /** Who does what right now, in words. */
 function peopleWords(f: Slice): string {
   const busy = f.people.filter((p) => p.activity !== "idle" || waitsForTurn(p));
@@ -58,18 +62,21 @@ function Storey({ s, f, at: i, arranging, w, hour }: { s: LobbyState; f: Slice; 
   // Moving a row takes the keyboard away from its button, so give it back.
   useEffect(() => { if (!moved.current) return; const first = moved.current < 0 ? up : down, other = moved.current < 0 ? down : up; moved.current = 0; (first.current?.disabled ? other : first).current?.focus(); }, [i]);
   const move = (by: number) => !busy && run(async () => { const ids = s.building.map((x) => x.id); ids.splice(i, 1); ids.splice(i + by, 0, f.id); moved.current = by; await post("floors/order", { ids }); });
-  const { done, total } = f.tasks, people = peopleWords(f);
+  const { done, total } = f.tasks, people = peopleWords(f), checks = checkWords(f.checks, f.tested), kin = family(s.building, f.repo), others = kin.filter((x) => x.id !== f.id), line = f.queue - (f.startsAt ? 1 : 0);
+  // A thread down the side ties departments to their project, also where other floors are in between.
+  const thread = threadOf(s.building, f), below = s.building[i + 1]?.repo === f.repo;
   const body = <>
     <span className="view"><i className={`lamp is-${lampOf(f, s.office)}`} /><Picture f={f} w={w} hour={hour} /></span>
     <span className="about">
       <span className="name"><strong>{f.name}</strong><span className="lv">Lv {f.level}</span>{f.needs > 0 && <b className="needs">{needsWords(f.needs)}</b>}</span>
-      <span className="state"><span>{f.problem || stateWords(f, s.office)}{f.queue > 0 && <em>, {f.queue} more in line</em>}</span>{total > 0 && <progress max={total} value={done} aria-label={`${done} of ${count(total, "task")} done`} />}</span>
-      {f.doing ? <span className="doing">{firstLine(f.doing, 110)}</span> : !f.problem && !f.paused && <span className="doing is-free">Ready for a goal. {f.crew.manager} runs this floor.</span>}
+      <span className="kindline"><KindTag kind={f.kind} />{checks && <i>{checks}</i>}{others.length > 0 && <span className="kin">{isDepartment(f) && kin[0]!.id !== f.id ? `for ${kin[0]!.name}` : `with ${names(others.map((x) => x.name))}`}</span>}<span className="path" title={f.shown}>{tail(f.shown)}</span></span>
+      <span className="state"><span>{f.problem || (f.startsAt && f.state === "free" ? "" : stateWords(f, s.office))}{line > 0 && <em>, {line} more in line</em>}{f.startsAt && !f.problem && <span className="later"><Emblem id="moon" zoom={1.5} /> {f.state === "free" ? "Starts" : "More starts"} {atTime(f.startsAt)}</span>}</span>{total > 0 && <progress max={total} value={done} aria-label={`${done} of ${count(total, "task")} done`} />}</span>
+      {f.doing ? <span className="doing">{firstLine(f.doing, 110)}</span> : !f.problem && !f.paused && !f.startsAt && <span className="doing is-free">Ready for a goal. {f.crew.manager} runs this floor.</span>}
       {people && <span className="people" title={people}>{people}</span>}
     </span>
   </>;
   return (
-    <li className={`storey is-${lampOf(f, s.office)}`}>
+    <li className={`storey is-${lampOf(f, s.office)}${thread ? " is-kin" : ""}${below ? " is-tied" : ""}`} style={thread}>
       {arranging ? <div className="way">{body}</div> : <a className="way" href={at(f.id).home}>{body}</a>}
       {arranging && <div className="moves">
         {last > 0 && <><button ref={up} disabled={i === 0} aria-label={`Move ${f.name} up`} title="Move up" onClick={() => move(-1)}><Arrow up /></button>

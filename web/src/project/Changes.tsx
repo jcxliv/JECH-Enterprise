@@ -6,6 +6,7 @@ import { useAction } from "../ui/useAction.tsx";
 import { FileCompare } from "./Compare.tsx";
 import { Inline } from "./Markdown.tsx";
 import type { Go } from "./ProjectRoom.tsx";
+import { TEXTS } from "./Read.tsx";
 import { ago, byInterest, firstLine, names, tally } from "./words.ts";
 
 const PAGE = 20;
@@ -31,13 +32,13 @@ export function Changes({ s, data, open, go, reload }: { s: OpenState; data: Ove
 }
 
 const waitingWords = {
-  ready: "The team is finished and these changes are tested. They join your project when you approve them on the Floor tab.",
-  building: "These parts are finished and tested. The team is still working, and will ask for your approval at the end.",
+  ready: "The team is finished. These changes join your project when you approve them on the Floor tab.",
+  building: "These parts are finished. The team is still working, and will ask for your approval at the end.",
   stopped: "You stopped this goal, so these finished parts were never added to your project. Your next goal starts without them.",
 };
 
 function Entry({ c, s, open, go, reload }: { c: Change; s: OpenState; open: boolean; go: Go; reload: () => Promise<void> }) {
-  const waiting = c.id === "waiting", ref = useRef<HTMLLIElement>(null);
+  const waiting = c.id === "waiting", texts = TEXTS[s.floor.kind], ref = useRef<HTMLLIElement>(null);
   const reviewer = s.agents.find((a) => a.role === "reviewer")?.name;
   const summaries = c.goals.map((g) => g.summary).filter(Boolean), tasks = c.goals.flatMap((g) => g.tasks);
   const files = [...c.files].sort(byInterest);
@@ -66,9 +67,9 @@ function Entry({ c, s, open, go, reload }: { c: Change; s: OpenState; open: bool
         {!c.missing && <p className="pr-files"><span>{files.length ? tally(files) : "No files changed"}</span>{!open && files.slice(0, 5).map((f) => <code key={f.path}>{f.path}</code>)}{!open && files.length > 5 && <span>and {files.length - 5} more</span>}</p>}
         <div className="buttons">
           {files.length > 0 && <button aria-expanded={open} onClick={toggle}>{open ? "Hide before and after" : "See before and after"}</button>}
-          {waiting && <button onClick={() => go("try", { version: "work" })}>Try it</button>}
+          {waiting && (texts ? <button onClick={() => go("read")}>{texts.read}</button> : <button onClick={() => go("try", { version: "work" })}>Try it</button>)}
           {waiting && c.stage === "ready" && <a className="pr-button main" href={at(s.floor.id).home}>Approve it on the Floor tab</a>}
-          {!waiting && !c.missing && !c.undone && <Undo floor={s.floor.id} c={c} main={s.floor.main_branch} done={reload} />}
+          {!waiting && !c.missing && !c.undone && <Undo floor={s.floor.id} c={c} main={s.floor.main_branch} tested={!!s.floor.test_command} done={reload} />}
         </div>
         {open && files.length > 0 && <div className="pr-compare">{files.map((f, i) => <FileCompare key={f.path} floor={s.floor.id} f={f} change={c} start={i < 4} openFile={!waiting && !c.undone && f.change !== "removed" ? () => go("files", { file: f.path }) : undefined} />)}</div>}
       </article>
@@ -76,7 +77,7 @@ function Entry({ c, s, open, go, reload }: { c: Change; s: OpenState; open: bool
   );
 }
 
-function Undo({ floor, c, main, done }: { floor: number; c: Change; main: string; done: () => Promise<void> }) {
+function Undo({ floor, c, main, tested, done }: { floor: number; c: Change; main: string; tested: boolean; done: () => Promise<void> }) {
   const [sure, setSure] = useState(false);
   const { busy, run, problem } = useAction();
   const keep = useRef<HTMLButtonElement>(null), ask = useRef<HTMLButtonElement>(null), asked = useRef(false);
@@ -85,9 +86,9 @@ function Undo({ floor, c, main, done }: { floor: number; c: Change; main: string
   if (!sure) return <button ref={ask} className="quiet" onClick={() => setSure(true)}>Undo this change</button>;
   return (
     <div className="pr-sure" role="group" aria-label="Undo this change">
-      <p>{c.goals.length > 1 ? `Take all ${c.goals.length} of these goals back out of ${main}? They were merged together.` : `Take this back out of ${main}?`} Your tests run first, and nothing changes if they fail.</p>
+      <p>{c.goals.length > 1 ? `Take all ${c.goals.length} of these goals back out of ${main}? They were merged together.` : `Take this back out of ${main}?`}{tested && " Your tests run first, and nothing changes if they fail."}</p>
       <div className="buttons">
-        <button className="danger" disabled={busy} onClick={() => run(async () => { await post(`goals/${c.goals[0]!.id}/undo`, {}, floor); await done(); document.getElementById(`pr-change-${c.id}`)?.focus(); })}>{busy ? "Testing and undoing…" : "Undo it"}</button>
+        <button className="danger" disabled={busy} onClick={() => run(async () => { await post(`goals/${c.goals[0]!.id}/undo`, {}, floor); await done(); document.getElementById(`pr-change-${c.id}`)?.focus(); })}>{busy ? tested ? "Testing and undoing…" : "Undoing…" : "Undo it"}</button>
         <button ref={keep} disabled={busy} onClick={() => setSure(false)}>Keep it</button>
       </div>
       {problem}
