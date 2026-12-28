@@ -32,25 +32,13 @@ label { display: grid; gap: 4px; font-size: 14px; } label em, small { color: var
 .building > header, .building > .error { grid-column: 1 / -1; min-width: 0; }
 .building > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 12px 0; }
 .where { display: flex; gap: 10px; align-items: baseline; } .where span, .power { color: var(--soft); font-size: 14px; } .power { margin-left: auto; }
+.building nav { display: flex; gap: 4px; } .building nav a { color: var(--soft); text-decoration: none; padding: 6px 12px; border-radius: 4px; } .building nav a:hover { color: var(--ink); background: var(--wall); } .building nav a[aria-current] { color: var(--ink); background: var(--panel); box-shadow: inset 0 -3px 0 var(--lamp); }
+.room { grid-column: 1 / -1; min-width: 0; }
 .stage { display: grid; gap: 14px; align-content: start; min-width: 0; }
-.scene { border-radius: 6px; overflow: hidden; aspect-ratio: 480 / 256; background: #1a1e33; } .scene canvas { display: block; }
-.team { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
-.agent { width: 100%; height: 100%; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 0 8px; background: var(--wall); box-shadow: none; }
-.agent .role { color: var(--soft); font-size: 13px; align-self: center; } .agent .now { grid-column: 1 / -1; font-size: 13px; color: var(--go); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent.idle .now { color: var(--soft); } .agent.waiting .now { color: var(--lamp); } .agent[aria-pressed=true] { outline: 2px solid var(--lamp); }
 .goal { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: start; justify-content: space-between; background: var(--wall); padding: 14px; border-radius: 6px; }
 .goal > div { flex: 1 1 300px; } .goal p { white-space: pre-wrap; max-height: 120px; overflow: auto; } .goal.new { display: grid; justify-content: stretch; } .goal.new button { justify-self: start; } .goal.new label { font-weight: 600; }
 .confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.board { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 10px; overflow-x: auto; }
-.board h3 { padding: 0 2px 6px; } .board h3 span { color: var(--soft); font-weight: 400; }
-.task { background: var(--panel); border-radius: 4px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; } .task summary { cursor: pointer; } .task summary small { display: block; } .task p { margin-top: 8px; } .task button { margin-top: 8px; }
-.task.is-blocked { background: #4a3b16; } .task.is-done { background: #21463c; } .task.is-cancelled { opacity: .6; }
 aside { display: grid; gap: 20px; align-content: start; min-width: 0; } aside h2 { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; } aside h2 b { background: var(--lamp); color: #2a2008; border-radius: 9px; padding: 0 7px; font-size: 13px; }
-.card { background: var(--panel); border-radius: 6px; padding: 14px; margin-bottom: 10px; display: grid; gap: 10px; } .card .for { color: var(--soft); font-size: 13px; } .card ol { display: grid; gap: 8px; padding-left: 20px; list-style: decimal; font-size: 14px; } .card > button { justify-self: start; }
-.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.log h2 { justify-content: space-between; } .log h2 label { display: flex; gap: 6px; font-weight: 400; font-size: 13px; color: var(--soft); }
-.log ol { max-height: 60vh; overflow: auto; } .log li { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--wall); font-size: 13.5px; } .log time { color: var(--soft); font-size: 12px; padding-top: 2px; } .log i { font-style: normal; color: var(--soft); }
-.log li p { white-space: pre-wrap; max-height: 130px; overflow: auto; } .log .ev-problem p, .log .ev-tests-failed p, .log .ev-sent-back p { color: var(--stop); } .log .ev-finished i, .log .ev-merged i, .log .ev-tests-passed i { color: var(--go); }
 dialog { width: min(1000px, 94vw); height: 88vh; color: var(--ink); background: var(--wall); border: 1px solid var(--line); border-radius: 6px; padding: 14px; } dialog::backdrop { background: #0a0d18cc; }
 dialog[open] { display: grid; grid-template-rows: auto 1fr; gap: 10px; } dialog header { display: flex; justify-content: space-between; } .diff { max-height: none; white-space: pre; }
 .diff .add { color: #8fe0b4; } .diff .del { color: #ff9f8c; } .diff .at, .diff .meta { color: var(--soft); } .diff .file { color: var(--lamp); }

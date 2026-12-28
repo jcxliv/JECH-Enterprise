@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { claudeArgs, claudeEnv, parseClaudeLine } from "../server/agents/claude.ts";
 import { runSandboxed, toolFolders } from "../server/core/sandbox.ts";
+import { Store } from "../server/core/store.ts";
 import { assertTransition, validatePlan } from "../server/core/tasks.ts";
 import { task } from "./helpers.ts";
 
@@ -66,4 +68,26 @@ test("test commands are isolated from the home folder, Windows drives and networ
   assert.equal((await run(`cat ${homedir()}/.claude/.credentials.json || ls -A /mnt | grep -v wsl`)).ok, false);
   assert.equal((await run("node -e \"require('net').connect(443,'1.1.1.1').on('error',()=>process.exit(1)).on('connect',()=>process.exit(0))\"")).ok, false);
   assert.match((await run("sleep 5", 300)).output, /Stopped/);
+});
+
+test("history from the first version is upgraded, including where its merges are", (t) => {
+  const dir = mkdtempSync(join(homedir(), ".jech", "tests", "db-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "old.db"), old = new DatabaseSync(file);
+  old.exec(`
+    CREATE TABLE floors (id INTEGER PRIMARY KEY, name TEXT NOT NULL, repo TEXT NOT NULL, main_branch TEXT NOT NULL, test_command TEXT NOT NULL, setup_command TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT 'sonnet', paused INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE goals (id INTEGER PRIMARY KEY, floor_id INTEGER NOT NULL REFERENCES floors(id), text TEXT NOT NULL, status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', manager_session TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE tasks (id INTEGER PRIMARY KEY, goal_id INTEGER NOT NULL REFERENCES goals(id), key TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, done_when TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, worker TEXT, session_id TEXT, feedback TEXT, summary TEXT, test_changes TEXT NOT NULL DEFAULT '', deps TEXT NOT NULL, UNIQUE (goal_id, key));
+    CREATE TABLE events (id INTEGER PRIMARY KEY, floor_id INTEGER NOT NULL, task_id INTEGER, ts INTEGER NOT NULL, actor TEXT NOT NULL, type TEXT NOT NULL, text TEXT NOT NULL);
+    INSERT INTO floors (name, repo, main_branch, test_command) VALUES ('f', '/r', 'main', 'x');
+    INSERT INTO goals (floor_id, text, status, created_at) VALUES (1, 'stopped one', 'stopped', 1), (1, 'merged one', 'complete', 2);
+    INSERT INTO tasks (goal_id, key, title, description, done_when, status, deps) VALUES (2, 'k', 't', 'd', 'w', 'done', '[]');
+    INSERT INTO events (floor_id, task_id, ts, actor, type, text) VALUES (1, 1, 40, 'Robin', 'finished', 't'), (1, NULL, 50, 'You', 'merged', 'Approved the goal. main is now at 1234abcd.');
+  `);
+  old.close();
+  const store = new Store(file);
+  assert.deepEqual([store.goal(2).merge_sha, store.goal(2).merged_at, store.goal(1).merge_sha, store.task(1).done_at], ["1234abcd", 50, null, 40]);
+  assert.equal(store.floor(1).start_command, "");
+  store.close();
+  new Store(file).close();
 });

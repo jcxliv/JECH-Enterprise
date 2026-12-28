@@ -49,7 +49,7 @@ export class Floor {
   readonly agents: AgentState[];
   usage: UsageState = { status: "unknown" };
   private readonly deps: FloorDeps;
-  private readonly repo: Repo;
+  readonly repo: Repo;
   private readonly sessions = new Set<AgentSession>();
   private readonly answers = new Map<number, (a: { ok: boolean; text: string }) => void>();
   private readonly questions = new Map<string, number>();
@@ -152,6 +152,25 @@ export class Floor {
     return ["ready", "proposed", "done", "cancelled"].includes(task.status) ? "" : this.repo.taskDiff(this.branch(task)).catch(() => "");
   }
   goalDiff() { return this.repo.goalDiff(); }
+  /** The folder a task is being built in. It only exists while the task is in progress. */
+  taskFolder(taskId: number): string { return this.folder(`task-${taskId}`); }
+
+  /** Take a merged goal back out of main, and everything that was merged with it. */
+  async undoGoal(goalId: number): Promise<void> {
+    const goal = this.store.goal(goalId);
+    if (goal.floor_id !== this.id || goal.status !== "complete" || !goal.merge_sha) throw new Error("only merged work can be undone");
+    if (goal.undone) throw new Error("this was already undone");
+    if (this.store.activeGoal(this.id) || this.store.activeMission(this.id)) throw new Error("finish or stop the current goal first");
+    const together = this.store.goals(this.id).filter((g) => g.merge_sha === goal.merge_sha);
+    const title = together.map((g) => g.text.split("\n")[0]!.slice(0, 60)).join(", ");
+    const sha = await this.repo.undoMerge(goal.merge_sha, `Undo: ${title}`, this.folder("undo"), async (dir) => {
+      if (this.row.setup_command) await this.command(this.row.setup_command, dir, true);
+      const r = await this.command(this.row.test_command, dir);
+      if (!r.ok) throw new Error(`Tests fail without this change, so nothing was undone:\n${r.output.slice(-1500)}`);
+    });
+    for (const g of together) this.store.updateGoal(g.id, { undone: 1 });
+    this.log("You", "undone", `${title}. ${this.row.main_branch} is now at ${sha.slice(0, 8)}.`);
+  }
 
   async close(): Promise<void> { this.closing = true; clearTimeout(this.resumeTimer); await this.halt(); }
 
@@ -547,7 +566,7 @@ export class Floor {
     if (await this.repo.mainMoved()) await this.catchUpWithMain(goal.id);
     const sha = await this.repo.mergeToMain(`${goal.text.split("\n")[0]!.slice(0, 72)}\n\nBuilt by JECH Enterprise, approved by the owner.`, this.folder("main"));
     this.store.closeApproval(a.id, "approved");
-    this.store.updateGoal(goal.id, { status: "complete" });
+    this.store.updateGoal(goal.id, { status: "complete", merge_sha: sha, merged_at: Date.now() });
     this.log("You", "merged", `Approved the goal. ${this.row.main_branch} is now at ${sha.slice(0, 8)}.`);
     await this.clean(goal.id);
   }

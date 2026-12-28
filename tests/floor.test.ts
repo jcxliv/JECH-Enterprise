@@ -249,3 +249,25 @@ test("a plan can be sent back, and stopping a goal cleans up", async (t) => {
   assert.equal(store.tasks(1)[0]!.status, "cancelled");
   assert.equal(sh(repo, "worktree", "list").split("\n").length, 1);
 });
+
+test("a merged goal can be undone, but not if main would break or has unsaved changes", async (t) => {
+  const { floor, store, repo } = await setup(t, team([task("a")]));
+  await floor.startGoal("Add a");
+  await floor.answer((await waitFor(store, floor, "plan")).id, true, "");
+  await floor.answer((await waitFor(store, floor, "merge")).id, true, "");
+  assert.equal(store.goal(1).merge_sha, sh(repo, "rev-parse", "main"));
+  writeFileSync(join(repo, "math.js"), "exports.one = () => 1; // mine\n");
+  await assert.rejects(floor.undoGoal(1), /uncommitted changes/);
+  writeFileSync(join(repo, "test/uses-a.test.js"), "require('../a.js');\n");
+  sh(repo, "add", "-A"); sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "owner now needs a");
+  const before = sh(repo, "rev-parse", "main");
+  await assert.rejects(floor.undoGoal(1), /Tests fail without this change/);
+  assert.equal(sh(repo, "rev-parse", "main"), before, "main did not move");
+  sh(repo, "rm", "-q", "test/uses-a.test.js"); sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "not any more");
+  await floor.undoGoal(1);
+  assert.ok(!existsSync(join(repo, "a.js")));
+  assert.match(readFileSync(join(repo, "math.js"), "utf8"), /mine/);
+  assert.equal(store.goal(1).undone, 1);
+  await assert.rejects(floor.undoGoal(1), /already undone/);
+  assert.equal(sh(repo, "worktree", "list").split("\n").length, 1);
+});

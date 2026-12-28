@@ -1,6 +1,6 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container, Graphics, Text } from "pixi.js";
-import type { Activity, AgentState } from "../../server/core/types.ts";
+import type { Activity, AgentState } from "../../../server/core/types.ts";
 
 // The floor, drawn in code at a small size and scaled up. Everything that
 // moves or lights up here reflects something the platform reported.

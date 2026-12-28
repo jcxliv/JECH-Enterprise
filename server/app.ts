@@ -6,6 +6,8 @@ import { extname, join, normalize } from "node:path";
 import { Floor, type FloorDeps } from "./core/floor.ts";
 import { Repo } from "./core/git.ts";
 import type { FloorRow } from "./core/types.ts";
+import { progress } from "./game/progress.ts";
+import { ProjectRoom } from "./project/room.ts";
 
 const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
 
@@ -13,6 +15,7 @@ const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".j
 export class App {
   private floor?: Floor;
   private problem = "";
+  private readonly project: ProjectRoom;
   private readonly streams = new Set<ServerResponse>();
   private timer?: NodeJS.Timeout;
   private http?: Server;
@@ -22,6 +25,7 @@ export class App {
 
   constructor(deps: FloorDeps, key: string, webRoot: string) {
     this.deps = deps; this.key = key; this.webRoot = webRoot;
+    this.project = new ProjectRoom(deps.store);
     deps.store.onChange = () => { this.timer ??= setTimeout(() => { this.timer = undefined; this.push(); }, 120); };
   }
 
@@ -36,6 +40,7 @@ export class App {
   }
   async close(): Promise<void> {
     clearTimeout(this.timer);
+    await this.project.close();
     await this.floor?.close();
     this.http?.closeAllConnections();
     this.http?.close();
@@ -49,7 +54,7 @@ export class App {
     if (!row) return { floor: null, sandboxed: this.deps.sandboxed, problem: this.problem };
     const goal = store.lastGoal(row.id) ?? null;
     return {
-      floor: row, sandboxed: this.deps.sandboxed, problem: this.problem, goal,
+      floor: row, sandboxed: this.deps.sandboxed, problem: this.problem, goal, mission: store.activeMission(row.id) ?? null, lastMission: store.lastMission(row.id) ?? null, progress: progress(store, row.id),
       finishedTasks: store.finishedTasks(row.id),
       tasks: goal ? store.tasks(goal.id) : [], approvals: store.pending(row.id),
       agents: this.floor?.agents ?? [], usage: this.floor?.usage ?? { status: "unknown" }, events: store.events(row.id),
@@ -86,7 +91,7 @@ export class App {
       res.writeHead(401, { "content-type": "text/plain" }).end("Open JECH Enterprise with the full link shown in your terminal.");
       return;
     }
-    if (url.pathname.startsWith("/api/")) return this.api(req, res, url.pathname.slice(5));
+    if (url.pathname.startsWith("/api/")) return this.api(req, res, url.pathname.slice(5), url.searchParams);
     this.file(res, url.pathname);
   }
 
@@ -98,7 +103,7 @@ export class App {
     createReadStream(file).pipe(res);
   }
 
-  private async api(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+  private async api(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): Promise<void> {
     const floor = () => { if (!this.floor) throw new Error(this.problem || "open a floor first"); return this.floor; };
     if (req.method === "GET") {
       if (path === "stream") {
@@ -111,6 +116,7 @@ export class App {
       const task = /^tasks\/(\d+)\/diff$/.exec(path);
       if (task) return this.json(res, 200, { diff: await floor().taskDiff(Number(task[1])) });
       if (path === "goal/diff") return this.json(res, 200, { diff: (await floor().goalDiff()).diff });
+      if (path.startsWith("project/")) return this.json(res, 200, await this.project.get(path.slice(8), query, floor()));
       return this.json(res, 404, { error: "not found" });
     }
     // Requiring JSON means a plain form on another site cannot send this.
@@ -122,6 +128,13 @@ export class App {
 
     if (path === "floors") await this.addFloor({ repo: text("repo"), name: text("name"), test: text("testCommand"), setup: text("setupCommand"), model: text("model") });
     else if (path === "floor/leave") await this.leaveFloor();
+    else if (path === "floor/settings") this.changeSettings(body);
+    else if (/^goals\/\d+\/undo$/.test(path)) await floor().undoGoal(Number(path.split("/")[1]));
+    else if (path.startsWith("project/")) {
+      const answer = await this.project.post(path.slice(8), body, floor());
+      this.push();
+      return this.json(res, 200, answer);
+    }
     else if (path === "floor/pause") floor().setPaused(body.paused === true);
     else if (path === "goal") await floor().startGoal(text("text"));
     else if (path === "goal/stop") await floor().stopGoal();
@@ -140,10 +153,21 @@ export class App {
     const row = this.deps.store.addFloor({ name: f.name || repo.path.split("/").pop()!, repo: repo.path, main_branch: repo.main, test_command: f.test, setup_command: f.setup, model: f.model });
     await this.open(row);
   }
+  private changeSettings(body: Record<string, unknown>): void {
+    const row = this.deps.store.activeFloor();
+    if (!row) throw new Error("open a floor first");
+    const names = { testCommand: "test_command", setupCommand: "setup_command", startCommand: "start_command", model: "model" } as const;
+    const change: Partial<Record<(typeof names)[keyof typeof names], string>> = {};
+    for (const [from, to] of Object.entries(names) as [keyof typeof names, (typeof names)[keyof typeof names]][]) if (typeof body[from] === "string") change[to] = body[from].trim();
+    if (change.test_command === "") throw new Error("a test command is needed; it is how work gets checked");
+    if (change.model !== undefined && !["haiku", "sonnet", "opus"].includes(change.model)) throw new Error("choose a model");
+    this.deps.store.updateFloor(row.id, change);
+  }
   private async leaveFloor(): Promise<void> {
     const row = this.deps.store.activeFloor();
     if (!row) return;
     if (this.deps.store.activeGoal(row.id)) throw new Error("finish or stop the current goal first");
+    await this.project.close();
     await this.floor?.close();
     this.floor = undefined;
     this.problem = "";

@@ -15,7 +15,7 @@ const safe = [
 
 export class GitError extends Error {}
 
-async function git(args: string[], cwd?: string): Promise<string> {
+export async function git(args: string[], cwd?: string): Promise<string> {
   try {
     const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true" };
     return (await run("git", [...safe, ...args], { cwd, env, maxBuffer: 64 << 20 })).stdout;
@@ -144,6 +144,32 @@ export class Repo {
     const head = (await this.wt(dir, ["rev-parse", "HEAD"])).trim();
     if (!(await this.contains(head, old))) throw new GitError("the shared work moved; combine and test again");
     await git(["update-ref", `refs/heads/${WORK_BRANCH}`, head, old], this.path);
+  }
+
+  /**
+   * Take a merged change back out of main. The result is built and tested in
+   * a scratch folder first, so main only moves if everything still works.
+   */
+  async undoMerge(sha: string, message: string, scratch: string, check: (dir: string) => Promise<void>): Promise<string> {
+    const onMain = (await git(["rev-parse", "--abbrev-ref", "HEAD"], this.path)).trim() === this.main;
+    if (onMain && (await git(["status", "--porcelain", "-uno"], this.path)).trim()) {
+      throw new Error(`your ${this.main} branch has uncommitted changes; commit or stash them, then undo again`);
+    }
+    if (!(await this.contains(this.main, sha))) throw new Error("that change is not on main any more");
+    const old = (await this.sha(this.main))!;
+    await this.removeWorktree(scratch);
+    await git(["worktree", "add", "--detach", scratch, this.main], this.path);
+    try {
+      const merge = (await git(["rev-list", "--parents", "-n", "1", sha], this.path)).trim().split(" ").length > 2;
+      try { await this.wt(scratch, ["revert", "--no-edit", ...(merge ? ["-m", "1"] : []), sha]); }
+      catch { throw new Error("later changes build on this one, so it cannot be undone by itself; undo the newer ones first, or ask the team to remove it"); }
+      await this.wt(scratch, ["commit", "--amend", "--no-verify", "-m", message]);
+      await check(scratch);
+      const head = (await this.wt(scratch, ["rev-parse", "HEAD"])).trim();
+      if (onMain) await git(["merge", "--ff-only", "--no-verify", head], this.path);
+      else await git(["update-ref", `refs/heads/${this.main}`, head, old], this.path);
+      return head;
+    } finally { await this.removeWorktree(scratch); }
   }
 
   async mainMoved(): Promise<boolean> { return !(await this.contains(WORK_BRANCH, this.main)); }
