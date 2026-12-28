@@ -34,7 +34,7 @@ export function FloorView({ s, tab, path }: { s: OpenState; tab: Tab; path: stri
         <p className="fl-about"><KindTag kind={floor.kind} note={floor.kind_note} />{checks && <i>{checks}</i>}<span className="path">{floor.shown}</span>
           {s.siblings.length > 0 && <span className="kin">Same project: {s.siblings.map((x) => <a key={x.id} href={at(x.id).home}><Emblem id={x.kind} zoom={1.5} />{x.name}</a>)}</span>}</p>
       </header>
-      {note && <p className="fl-note" role="status"><Icon kind="hello" color="#7fe0a8" /><span>{note}</span><button className="quiet" onClick={() => setNote("")}>Close</button></p>}
+      {note && <p className="fl-note" role="status"><Icon kind="waiting" color="#ffcb5c" /><span><b>The floor is open, but something is left to do.</b> {note.replace(/[.\s]*$/, ".")} <a href={here.hire()}>Hire someone</a></span><button className="quiet" onClick={() => setNote("")}>Close</button></p>}
       {s.problem && <p className="banner bad">{s.problem} <a href={settingsAt(floor.id)}>Check this floor's settings</a></p>}
       {problem}
       {tab === "team" && <TeamRoom s={s} path={path} />}

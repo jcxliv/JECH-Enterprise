@@ -36,18 +36,18 @@ function Ready({ p, floor, main, again, done }: { p: PublishState; floor: number
   return (
     <>
       <p>This sends the {main} version of your project. Nothing leaves this computer before you press the button, and work you have not approved is never sent.</p>
-      <section className="pub-part" aria-label="What is sent">
-        <h3>What is sent</h3>
-        <p>{p.remote ? <><b>{count(p.total, "change")}</b> in {count(p.files, "file")}, to <Where p={p} />.</> : <>The whole project: <b>{count(p.files, "file")}</b>, with {count(p.total, "saved change")}.{p.total > 1 && " Older versions of your files go along."}</>}</p>
-        <ul className="pub-changes">{p.commits.slice(0, 5).map((c) => <li key={c.sha}>{c.title} <small>{ago(c.when)}</small></li>)}</ul>
-        {p.total > 5 && <details><summary>Show {p.commits.length - 5} more{p.total > p.commits.length && ` of ${p.total}`}</summary><ul className="pub-changes">{p.commits.slice(5).map((c) => <li key={c.sha}>{c.title} <small>{ago(c.when)}</small></li>)}</ul></details>}
-      </section>
       {p.findings.length > 0 ? <section className={`pub-part pub-warn${risky ? " is-stop" : ""}`} aria-label="Warnings">
         <h3>{risky ? "Stop: this looks secret" : "Look at this first"}</h3>
         <ul>{[...p.findings].sort((a, b) => Number(b.level === "stop") - Number(a.level === "stop")).map((f) => <li key={f.id} className={`is-${f.level}`}><Icon kind="waiting" color={f.level === "stop" ? "#ff9d88" : "#ffcb5c"} /><span><b>{f.what}</b> in <code>{f.where}</code>{f.sample && <> <samp>{f.sample}</samp></>}</span></li>)}</ul>
         {risky && <p>If it is real, do not publish yet. Give the team the goal to take it out of the project, and change the password or key where you use it: old versions keep it, so taking it out is not enough.</p>}
         <label className="pick"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} /><span>I looked at {p.findings.length === 1 ? "it" : `all ${p.findings.length}`}, and it is fine to publish</span></label>
       </section> : <p className="pub-ok"><Icon kind="done" color="#7fe0a8" /> No passwords, keys or private addresses were found.</p>}
+      <section className="pub-part" aria-label="What is sent">
+        <h3>What is sent</h3>
+        <p>{p.remote ? <><b>{count(p.total, "change")}</b> in {count(p.files, "file")}, to <Where p={p} />.</> : <>The whole project: <b>{count(p.files, "file")}</b>, with {count(p.total, "saved change")}.{p.total > 1 && " Older versions of your files go along."}</>}</p>
+        <ul className="pub-changes">{p.commits.slice(0, 5).map((c) => <li key={c.sha}>{c.title} <small>{ago(c.when)}</small></li>)}</ul>
+        {p.total > 5 && <details><summary>Show {p.commits.length - 5} more{p.total > p.commits.length && ` of ${p.total}`}</summary><ul className="pub-changes">{p.commits.slice(5).map((c) => <li key={c.sha}>{c.title} <small>{ago(c.when)}</small></li>)}</ul></details>}
+      </section>
       {signedOut ? <SignIn again={again} /> : <>
         {!p.remote && <section className="pub-part" aria-label="Where it goes"><h3>Where it goes</h3>
           <label>Name on GitHub<input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} spellCheck={false} autoComplete="off" /><small>github.com/{p.account}/{name || "…"}</small></label>

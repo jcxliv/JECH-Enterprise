@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { Look } from "../api.ts";
-import { kindOf } from "../building/kind.tsx";
+import { isDepartment, kindOf } from "../building/kind.tsx";
 import { Emblem } from "../game/Art.tsx";
 import { at } from "../place.ts";
 import { count, names } from "../project/words.ts";
@@ -9,9 +9,11 @@ import { Folders } from "./Folders.tsx";
 
 /** What the owner chose about a folder they have. What is missing follows what was found in it. */
 export interface Found { path?: string; kind?: string; note?: string; initGit?: boolean; check?: Check; testCommand?: string; setupCommand?: string; startCommand?: string }
+/** The project's own floor, if it had one before. */
+export const former = (look: Look | null) => look?.floors.find((o) => !o.open && !isDepartment(o));
 /** The owner's choices, with the best guesses filled in. */
 export function settled(f: Found, look: Look | null) {
-  const kind = f.kind ?? look?.kind ?? "", testCommand = f.testCommand ?? look?.testCommand ?? "";
+  const kind = f.kind ?? former(look)?.kind ?? look?.kind ?? "", testCommand = f.testCommand ?? look?.testCommand ?? "";
   return { kind, note: f.note ?? "", initGit: !!f.initGit, testCommand, setupCommand: f.setupCommand ?? look?.setupCommand ?? "", startCommand: f.startCommand ?? look?.startCommand ?? "",
     check: f.check ?? (look?.testCommand ? "command" : kind && kindOf(kind).checks === "review" ? "none" : "setup") satisfies Check };
 }

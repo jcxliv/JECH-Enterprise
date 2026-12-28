@@ -177,10 +177,10 @@ function writeLog() {
 }
 type Night = { goal: string; tasks: { title: string; worker: string; summary: string; at: number; files?: Record<string, string>; skipped?: string }[] }[];
 /** A mission that ran overnight. Its work is on the floor's own branch as real commits, or already on main. */
-function overnight(f: FloorRow, m: { text: string; finish: string; mode: "autopilot" | "milestone"; report: string; hours: number; waited: number }, night: Night, merged: boolean) {
-  const mission = store.addMission({ floor_id: f.id, text: m.text, finish: m.finish, mode: m.mode, max_hours: 6, max_tasks: 12, max_contractors: 1 });
-  store["patch"]("missions", mission.id, { created_at: Date.now() - (m.hours + 1.5) * 3_600_000, waited_ms: m.waited * 60_000 });
-  before(m.hours + 1.5, f.id, "You", "mission", `${m.text}\nFinished when: ${m.finish}`);
+function overnight(f: FloorRow, m: { text: string; finish: string; mode: "autopilot" | "milestone"; report: string; /** How many hours ago it began and ended. */ began: number; hours: number; waited: number }, night: Night, merged: boolean) {
+  const mission = store.addMission({ floor_id: f.id, text: m.text, finish: m.finish, mode: m.mode, max_hours: 8, max_tasks: 12, max_contractors: 1 });
+  store["patch"]("missions", mission.id, { created_at: Date.now() - m.began * 3_600_000, waited_ms: m.waited * 60_000 });
+  before(m.began, f.id, "You", "mission", `${m.text}\nFinished when: ${m.finish}`);
   git(f.repo, "checkout", "-qB", f.work_branch, "main");
   for (const { goal, tasks } of night) {
     const id = store.addGoal(f.id, goal, m.mode, mission.id).id;
@@ -283,7 +283,7 @@ async function seed() {
   const nightCss = css.replace("color: #2b2440", "color: #f4ecff").replace("background: #fdf6e8", "background: #1b1740") + "a {\n  color: #ffd98a;\n}\n", starPage = (extra = "") => page("Star map", `    <p>Look up! Tonight you can see <strong id="tonight"></strong>.</p>\n${extra}`);
   const link = "    <p><a href=\"seasons.html\">Which stars come when?</a></p>\n", report = "The finish condition is met, and " + stars.crew.reviewer + " checked it.";
   const guide = store.addEmployee({ name: "Marlowe", title: "Night sky guide", brief: "Knows what people can really see without a telescope.", why: "Nobody here knows the sky.", access: "maker", runs: "asked", kind: "contract", status: "left", goal_id: null }, stars.id);
-  const mission = overnight(stars, { text: "Make star-map something I would show to a friend", finish: "Someone new understands the page at once, and it can be read in the dark.", mode: "autopilot", report, hours: 1, waited: 42 }, [
+  const mission = overnight(stars, { text: "Make star-map something I would show to a friend", finish: "Someone new understands the page at once, and it can be read in the dark.", mode: "autopilot", report, began: 8.6, hours: 1, waited: 42 }, [
     { goal: "A page that is easy on the eyes at night", tasks: [
       { title: "Dark colors like the night sky", worker: lupe, summary: "The page is dark blue with light text, so it does not blind anyone outside.", at: 7.5, files: { "style.css": nightCss } },
       { title: "A first sentence that says what this is", worker: finn, summary: "The page now greets people and names tonight's stars in one sentence.", at: 6.8, files: { "index.html": starPage() } }] },
@@ -297,7 +297,7 @@ async function seed() {
   before(1.6, stars.id, "Platform", "refused", `${finn} wanted to add suncalc: to work out the moon's phase`);
   const seen = await overnightPictures(stars, store.missionGoals(mission).at(-1)!.id);
   store.addApproval({ floor_id: stars.id, goal_id: store.missionGoals(mission).at(-1)!.id, kind: "merge", actor: stars.crew.manager, payload: { mission: true, report, finished: true, advice: [], milestones: store.missionGoals(mission).map((g) => g.text), stat: git(stars.repo, "diff", "--stat", `main...${stars.work_branch}`).toString(), pictures: seen, checked: "tests", skipped: ["Show the moon's phase"], refused: 1, testChanges: "" } });
-  overnight(pumps, { text: "Which heat pump fits our house from 1970, and what does it cost?", finish: "One report answers it in plain words, with a source for every claim.", mode: "milestone", report: `The finish condition is met, and ${pumps.crew.reviewer} checked it.`, hours: 5, waited: 0 }, [
+  overnight(pumps, { text: "Which heat pump fits our house from 1970, and what does it cost?", finish: "One report answers it in plain words, with a source for every claim.", mode: "milestone", report: `The finish condition is met, and ${pumps.crew.reviewer} checked it.`, began: 6.9, hours: 5, waited: 0 }, [
     { goal: "Compare the kinds of heat pumps for an old house", tasks: [{ title: "Which kinds there are", worker: tilda, summary: "Two kinds fit. The report says when each one makes sense.", at: 6.1, files: { "reports/heat-pumps-for-an-old-house.md": heatReport } }, { title: "What to do before buying one", worker: gus, summary: "A short list of what to check first.", at: 5.4, files: { "reports/before-you-buy.md": buyReport } }] },
   ], true);
 

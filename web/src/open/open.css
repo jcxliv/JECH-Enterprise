@@ -13,6 +13,8 @@
 .op-check > small { margin-bottom: 2px; } .tm-choice .op-command { display: grid; gap: 4px; margin-left: 30px; padding: 0 0 4px; background: none; font-weight: 600; box-shadow: none; } .tm-choice .op-command input { margin: 0; } .op-command i, .op-more label i { justify-self: start; font-style: normal; font-size: 12.5px; font-weight: 600; padding: 0 8px; color: #10291d; background: var(--go); }
 .op-more { padding: 12px 14px; background: var(--panel); } .op-more[open] { display: grid; } .op-more > summary { cursor: pointer; font-weight: 600; } .op-more > :not(summary) { margin-top: 14px; } .op-more .lb-hires { background: var(--wall); box-shadow: none; } .op-more .for { color: var(--soft); font-size: 13px; }
 
+.tm-hint .buttons { margin-top: 10px; }
+
 /* Going through folders. */
 .op-folders { display: grid; gap: 10px; min-width: 0; padding: 12px; background: var(--night); border: 2px solid var(--line); } .op-places { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14px; } .op-places button { padding: 4px 10px; font-size: 13px; background: var(--panel); } .op-places [aria-current] { background: var(--button); }
 .op-here { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px; background: var(--wall); } .op-here code { font-size: 13.5px; } .op-list { max-height: 320px; overflow: auto; display: grid; gap: 2px; padding: 2px; } .op-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; } .op-list li.empty { padding: 10px; }
