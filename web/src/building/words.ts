@@ -1,6 +1,8 @@
 import type { FloorCard, Shared } from "../api.ts";
 import { waitsForTurn } from "../floor/doing.ts";
+import { paperOf } from "../floor/rooms.ts";
 import { count } from "../project/words.ts";
+import { family } from "./kind.tsx";
 
 /** There is work, but everyone who may work at once is busy on other floors. */
 const inLine = (f: FloorCard, office: Shared["office"]) => (f.state === "working" || f.state === "planning") && !f.people.some((p) => p.activity !== "idle") && (f.people.some(waitsForTurn) || office.busy >= office.limit);
@@ -20,3 +22,8 @@ export function stateWords(f: FloorCard, office: Shared["office"]): string {
   return f.state === "working" ? `At work${done}` : "Free";
 }
 export const needsWords = (n: number) => (n === 1 ? "1 thing needs you" : `${n} things need you`);
+/** The color that ties the floors of one project together. Nothing for a floor that is alone. */
+export function threadOf(building: FloorCard[], f: FloorCard): Record<string, string> | undefined {
+  const kin = family(building, f.repo);
+  return kin.length > 1 ? { "--thread": paperOf(kin[0]!.id).wall } : undefined;
+}

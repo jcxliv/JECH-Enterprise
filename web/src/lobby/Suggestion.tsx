@@ -26,7 +26,7 @@ function Suggestion({ s, deskId, o, tell, alone, skip }: Pick<CardProps, "s" | "
   return !open ? <Answered s={s} o={o} /> : o.action === "work" ? <WorkCard {...card} /> : o.action === "open" ? <OpenCard {...card} /> : <MoveCard {...card} />;
 }
 
-export const No = ({ busy, answer }: Pick<CardProps, "busy" | "answer">) => <button type="button" disabled={busy} onClick={() => answer({ ok: false })}>No, thanks</button>;
+export const No = ({ busy, answer, children = "No, thanks" }: Pick<CardProps, "busy" | "answer"> & { children?: string }) => <button type="button" disabled={busy} onClick={() => answer({ ok: false })}>{children}</button>;
 export const paper = (floorId: number) => ({ ["--paper" as string]: paperOf(floorId || 6).wall });
 
 function Answered({ s, o }: { s: LobbyState; o: Offer }) {

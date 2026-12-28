@@ -3,14 +3,17 @@ import type { FloorCard, Shared } from "../api.ts";
 import { at, go, LOBBY, type Place } from "../place.ts";
 import { useWide } from "../project/data.ts";
 import { paperOf } from "../floor/rooms.ts";
-import { lampOf, needsWords, stateWords } from "./words.ts";
+import { Emblem } from "../game/Art.tsx";
+import { atTime } from "../project/words.ts";
+import { family, kindOf } from "./kind.tsx";
+import { lampOf, needsWords, stateWords, threadOf } from "./words.ts";
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 const Car = () => <svg className="car" viewBox="0 0 13 13" width="26" height="26" shapeRendering="crispEdges" aria-hidden><path fill="currentColor" d="M1 0h11v1H1zM1 12h11v1H1zM0 1h1v11H0zM12 1h1v11h-1zM6 3h1v1H6zM5 4h3v1H5zM4 5h5v1H4zM4 7h5v1H4zM5 8h3v1H5zM6 9h1v1H6z" /></svg>;
 
 /** The page width at which every floor's button fits with its whole name, and with room for what waits there. */
-const roomFor = (building: FloorCard[]) => Math.round(640 + building.reduce((n, f) => n + 78 + Math.min(f.name.length, 20) * 8, 0));
+const roomFor = (building: FloorCard[]) => Math.round(640 + building.reduce((n, f) => n + 106 + Math.min(f.name.length, 20) * 8, 0));
 
 /**
  * Takes the owner to any floor from anywhere. With enough room every floor has
@@ -49,10 +52,11 @@ export function Elevator({ building, office, place }: { building: FloorCard[]; o
   // The list closes behind the owner, and the keyboard goes back to its button.
   const leave = () => { setOpen(false); button.current?.focus(); };
   const lobby = <li key="lobby"><a href={LOBBY} aria-current={here === 0 ? "page" : undefined} onClick={leave}><i className="lamp is-lobby" /><span className="label">Lobby</span>{!wide && <small>Valerie, and everything that needs you</small>}</a></li>;
+  const says = (f: FloorCard) => (f.startsAt && f.state === "free" ? `Starts ${atTime(f.startsAt)}` : stateWords(f, office)), kind = (f: FloorCard) => { const [first] = family(building, f.repo); return first === f ? kindOf(f.kind).name : `${kindOf(f.kind).name} for ${first!.name}`; };
   const floors = building.map((f) => (
-    <li key={f.id}><a href={at(f.id).home} aria-current={here === f.id ? "page" : undefined} title={`${f.name}. ${stateWords(f, office)}${f.needs ? `. ${needsWords(f.needs)}` : ""}`} onClick={leave} style={{ ["--paper" as string]: paperOf(f.id).wall }}>
-      <i className={`lamp is-${lampOf(f, office)}`} /><span className="label">{f.name}</span>
-      {wide ? <span className="pr-hidden">, {stateWords(f, office)}</span> : <small>{stateWords(f, office)}</small>}
+    <li key={f.id} className={threadOf(building, f) && "is-kin"} style={threadOf(building, f)}><a href={at(f.id).home} aria-current={here === f.id ? "page" : undefined} title={`${f.name}, ${kind(f)}. ${says(f)}${f.needs ? `. ${needsWords(f.needs)}` : ""}`} onClick={leave} style={{ ["--paper" as string]: paperOf(f.id).wall }}>
+      <i className={`lamp is-${lampOf(f, office)}`} /><Emblem id={f.kind} zoom={wide ? 1.5 : 2} /><span className="label">{f.name}</span>
+      {wide ? <span className="pr-hidden">, {kind(f)}, {says(f)}</span> : <small>{kind(f)}. {says(f)}</small>}
       {f.needs > 0 && <b>{f.needs}<span className="pr-hidden"> waiting for you</span></b>}
     </a></li>
   ));

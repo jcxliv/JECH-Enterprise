@@ -1,39 +1,41 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 // Agents write much of this text, so it only ever becomes React elements:
 // no HTML gets through, and links can only go to ordinary web addresses.
 
 type OpenFile = (path: string) => (() => void) | null;
+/** What a number in brackets, such as [3], leads to in a report. */
+type Cite = (n: string) => ReactNode;
 // Lengths are capped so that odd text cannot make matching slow.
 const inlineRule = /(`{1,3})([^]{0,400}?[^`])\1(?!`)|!\[([^\]]{0,300})\]\([^)]{0,600}\)|\[((?:!\[[^\]]{0,300}\]\([^)]{0,600}\)|[^\]]){1,300})\]\(([^)\s]{1,600})[^)]{0,300}\)|\*\*([^\s*](?:[^]{0,400}?[^\s*])?)\*\*|(?<![\w*])[*_]([^\s*_](?:[^*_]{0,400}[^\s*_])?)[*_](?![\w*])|(https?:\/\/[^\s<>)\]]{1,600}[^\s<>)\].,;:!?'"])/g;
 
 /** Bold, code and links inside a sentence. */
-export function Inline({ text, open }: { text: string; open?: OpenFile }): ReactNode {
-  const out: ReactNode[] = [];
+export function Inline({ text, open, cite }: { text: string; open?: OpenFile; cite?: Cite }): ReactNode {
+  const out: ReactNode[] = [], plain = (t: string) => { if (cite) t.split(/\[(\d{1,3})\]/).forEach((x, i) => out.push(i % 2 ? <Fragment key={`c${out.length}`}>{cite(x)}</Fragment> : x)); else out.push(t); };
   let at = 0;
   for (const m of text.matchAll(inlineRule)) {
     const [all, , code, alt, label, href, bold, italic, bare] = m, key = m.index;
-    if (key > at) out.push(text.slice(at, key));
+    if (key > at) plain(text.slice(at, key));
     at = key + all.length;
     if (code !== undefined) out.push(<code key={key}>{code}</code>);
     else if (alt !== undefined) out.push(alt);
-    else if (bold !== undefined) out.push(<strong key={key}><Inline text={bold} open={open} /></strong>);
-    else if (italic !== undefined) out.push(<em key={key}><Inline text={italic} open={open} /></em>);
+    else if (bold !== undefined) out.push(<strong key={key}><Inline text={bold} open={open} cite={cite} /></strong>);
+    else if (italic !== undefined) out.push(<em key={key}><Inline text={italic} open={open} cite={cite} /></em>);
     else {
       const to = bare ?? href!, words = bare ?? <Inline text={label!} open={open} />, go = /^[a-z][a-z0-9+.-]*:|^\/\//i.test(to) ? null : open?.(to);
       out.push(/^https?:\/\//i.test(to) ? <a key={key} href={to} target="_blank" rel="noopener noreferrer">{words}</a> : go ? <button key={key} type="button" className="pr-link" onClick={go}>{words}</button> : <span key={key}>{words}</span>);
     }
   }
-  out.push(text.slice(at));
+  plain(text.slice(at));
   return out;
 }
 
 const bullet = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
 
 /** Enough Markdown for a README: headings, lists, code, quotes and tables. */
-export function Markdown({ text, open }: { text: string; open?: OpenFile }) {
+export function Markdown({ text, open, cite }: { text: string; open?: OpenFile; cite?: Cite }) {
   const lines = text.replace(/\r/g, "").replace(/<!--[^]*?-->/g, "").split("\n"), out: ReactNode[] = [];
-  const inline = (t: string) => <Inline text={t} open={open} />;
+  const inline = (t: string) => <Inline text={t} open={open} cite={cite} />;
   for (let i = 0; i < lines.length;) {
     const line = lines[i]!, key = i;
     const take = (test: (l: string) => boolean) => { const from = i; while (i < lines.length && test(lines[i]!)) i++; return lines.slice(from, i); };

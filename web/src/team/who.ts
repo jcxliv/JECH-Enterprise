@@ -1,4 +1,5 @@
 import type { AgentState, OpenState, StaffView, State } from "../api.ts";
+import { titleHere } from "../building/kind.tsx";
 import { isScout } from "../floor/doing.ts";
 import { at } from "../place.ts";
 import type { Access, AdviceTrigger, Role, Runs } from "../../../server/core/types.ts";
@@ -20,7 +21,7 @@ export function crewOf(s: OpenState) {
   return { manager, reviewer, builders: list(builders), either: list(builders, "disjunction") };
 }
 export function coreTeam(s: OpenState): Someone[] {
-  return s.progress.agents.map((p) => ({ ...p, now: s.agents.find((a) => a.name === p.name) }));
+  return s.progress.agents.map((p) => ({ ...p, title: titleHere(s.floor.kind, p.title), now: s.agents.find((a) => a.name === p.name) }));
 }
 export const hiredOne = (s: OpenState, e: StaffView): Someone =>
   ({ name: e.name, title: e.title, role: e.access === "maker" ? "builder" : "adviser", count: e.count, xp: e.xp, level: e.level, from: e.from, to: e.to, now: s.agents.find((a) => a.name === e.name), staff: e });

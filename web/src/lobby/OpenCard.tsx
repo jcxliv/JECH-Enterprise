@@ -13,11 +13,13 @@ interface Draft extends Picked { name: string; kind: string; note: string; paren
 export function OpenCard({ s, o, answer, missing, busy, problem, tell, skip }: CardProps) {
   const plan = o.open!, { mode } = plan, department = mode === "department", base = department ? s.building.find((x) => x.id === plan.of) : undefined;
   const [d, set] = useForm<Draft>(`offer:${o.id}`, { name: plan.name, kind: plan.kind, note: plan.note, parent: null, found: plan.path ? { path: plan.path } : {}, text: o.work?.text ?? "", mode: o.work?.mode ?? usualMode(s), names: {}, without: [] });
-  const { look, error } = useLook(mode === "existing" ? d.found.path ?? "" : ""), x = settled(d.found, look);
+  const { look, error } = useLook(mode === "existing" ? d.found.path ?? "" : "");
+  // She knows the folder she suggested. For one the owner picks, what is in it says more.
+  const kind = mode === "existing" ? d.found.kind ?? (d.found.path === plan.path ? d.kind : look?.kind || d.kind) : d.kind, found = { ...d.found, kind }, x = settled(found, look);
   // The floor may be there already, when something after opening it did not work.
-  const there = o.floorId > 0, kind = mode === "existing" ? d.found.kind ?? (look?.kind || d.kind) : d.kind, found = { ...d.found, kind };
+  const there = o.floorId > 0;
   const lacks = there ? "" : !d.name.trim() ? "Give the floor a name." : department && !base ? "That project is closed. Open it again first." : mode !== "existing" ? "" : !d.found.path ? "Choose the project's folder on the card first." : !complete(found, look) ? look?.git !== "ready" && !x.initGit ? "Agree to keep a history of the folder first." : "Look at the folder on the card again. Something is still missing." : "";
-  const yes = () => lacks ? missing(lacks) : answer({ ok: true, name: d.name, kind, note: mode === "existing" ? x.note || d.note : d.note, parent: d.parent?.path ?? "", ...(mode === "existing" ? { ...x, kind, path: d.found.path } : {}), text: d.text, mode: d.mode, hires: chosen(s, o.hires, d, skip) });
+  const yes = () => lacks ? missing(lacks) : answer({ ok: true, name: d.name, kind, note: mode === "existing" ? x.note || d.note : d.note, parent: d.parent?.path ?? "", ...(mode === "existing" ? { ...x, path: d.found.path } : {}), text: d.text, mode: d.mode, hires: chosen(s, o.hires, d, skip) });
   useEffect(() => tell({ yes, night: null }));
   const title = department ? "A new department" : mode === "existing" ? "A floor for your project" : "A new floor";
   return (
@@ -35,7 +37,7 @@ export function OpenCard({ s, o, answer, missing, busy, problem, tell, skip }: C
       <label><span>First goal <em>optional</em></span><textarea rows={Math.min(6, 2 + Math.floor(d.text.length / 46))} maxLength={4000} value={d.text} onChange={(e) => set({ text: e.target.value })} placeholder={kindOf(kind).checks === "sources" ? "The question to answer first" : "Something small that you can open and try"} /></label>
       {d.text.trim() && <AsksField mode={d.mode} set={(m) => set({ mode: m })} />}
       {problem}
-      <div className="buttons"><button type="button" className="main" disabled={busy || !!lacks} onClick={yes}>{busy ? "Setting it up…" : there ? "Try again" : `Open ${d.name.trim() || "the floor"}`}</button><No busy={busy} answer={answer} /></div>
+      <div className="buttons"><button type="button" className="main" disabled={busy || !!lacks} onClick={yes}>{busy ? "Setting it up…" : there ? "Try again" : `Open ${d.name.trim() || "the floor"}`}</button><No busy={busy} answer={answer}>{there ? "Leave it at that" : undefined}</No></div>
     </article>
   );
 }

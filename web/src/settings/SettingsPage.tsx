@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { listen, post, type OpenState, type State } from "../api.ts";
 import { paperOf } from "../floor/rooms.ts";
 import { Icon } from "../game/Art.tsx";
 import { CloseFloor } from "../lobby/Floors.tsx";
 import { go, LOBBY, settingsAt } from "../place.ts";
-import { count } from "../project/words.ts";
+import { count, names } from "../project/words.ts";
+import { checksOf, kindOf } from "../building/kind.tsx";
+import { CheckField, KindField, type Check } from "../open/fields.tsx";
+import { SeePages } from "../ui/SeePages.tsx";
 import { useAction } from "../ui/useAction.tsx";
 import { useDraft } from "../ui/useDraft.ts";
 import { Field, LineBox, Told, useSaver, type Here } from "./Field.tsx";
@@ -51,7 +54,7 @@ export function SettingsPage({ s, floor, find }: { s: State; floor: number; /** 
     const list = shown.filter((x) => sectionOf(x) === name);
     return list.length > 0 && <section key={name} className="frame st-part" id={slug(name)} aria-labelledby={`${slug(name)}-title`}>
       <h3 id={`${slug(name)}-title`}>{name}</h3>
-      {name === TABLE ? <Models list={list} {...h} /> : list.map((x) => <Field key={x.key} x={x} {...h} />)}
+      {name === TABLE ? <Models list={list} {...h} /> : list.map((x) => <Fragment key={x.key}><Field x={x} {...h} />{x.key === "pictures.take" && <SeePages s={s} />}</Fragment>)}
     </section>;
   };
   const basic = parts.filter((p) => !p.advanced), advanced = parts.filter((p) => p.advanced), open = more || filtered;
@@ -106,9 +109,10 @@ function Project({ s }: { s: OpenState }) {
   return (
     <section className="frame st-part" aria-labelledby="this-project">
       <h3 id="this-project">This floor's project</h3>
-      <p className="st-repo">Folder: <code>{floor.repo}</code></p>
+      <p className="st-repo">Folder: <code>{floor.shown}</code>{s.siblings.length > 0 && ` Shared with ${names(s.siblings.map((x) => x.name))}.`}</p>
       <LineBox label="Floor name" value={floor.name} max={40} send={(name) => send({ name })} />
-      <LineBox label="Test command" help="Runs without internet. Work only counts when this passes." mono value={floor.test_command} placeholder="npm test" send={(testCommand) => send({ testCommand })} />
+      <Purpose s={s} />
+      <Checking s={s} />
       <LineBox label="Setup command" help="Runs once in each new work folder, with internet. Leave it empty if nothing needs to be installed." mono value={floor.setup_command} placeholder="npm ci" send={(setupCommand) => send({ setupCommand })} />
       <LineBox label="How to run it" help={<>Used by Try it on the Project tab. Leave it empty to show the files as a web page. A command must listen on the port in <code>$PORT</code>.</>} mono value={floor.start_command} placeholder="npm start" send={(startCommand) => send({ startCommand })} />
       <div className="setting is-tall" id="set-floor-model">
@@ -121,7 +125,32 @@ function Project({ s }: { s: OpenState }) {
   );
 }
 
-const fixed = (sealed: boolean) => ["Every change is tested and reviewed before it counts.", "Nothing reaches your main branch unless you approve it.", `Everyone works in their own folder. ${sealed ? "Their commands run sealed off from the rest of your computer." : "Until socat is installed, every command asks you first."}`, "People who are hired cannot hire others, approve work or get more access."];
+/** What the floor is for. The team works differently for each kind, so it changes only between jobs. */
+function Purpose({ s }: { s: OpenState }) {
+  const { floor } = s, [d, setD] = useState<{ kind?: string; note?: string }>({}), kind = d.kind ?? floor.kind, note = d.note ?? floor.kind_note, saver = useSaver(() => post("floor/settings", { kind, note }, floor.id)), dirty = kind !== floor.kind || note.trim() !== floor.kind_note;
+  return (
+    <div className="setting is-tall">
+      <KindField group={kindOf(floor.kind).group} label="What this floor is for" kind={kind} note={note} set={(c) => { saver.clear(); setD({ ...d, ...c }); }} />
+      {dirty && <div className="buttons"><button className="main" onClick={async () => { if (await saver.save("")) setD({}); }}>Save</button><button className="quiet" onClick={() => { setD({}); saver.clear(); }}>Leave it as it was</button></div>}
+      <Told saved={saver.saved} error={saver.error} />
+    </div>
+  );
+}
+/** How finished work is checked here, with the same three choices as when a floor opens. */
+function Checking({ s }: { s: OpenState }) {
+  const { floor } = s, now: Check = floor.checks === "review" ? "none" : floor.wants_tests || !floor.test_command ? "setup" : "command", [d, setD] = useState<{ check?: Check; testCommand?: string }>({});
+  const check = d.check ?? now, testCommand = d.testCommand ?? floor.test_command, saver = useSaver(() => post("floor/settings", check === "command" ? { check, testCommand } : { check }, floor.id)), dirty = check !== now || (check === "command" && testCommand.trim() !== floor.test_command), words = checksOf(floor);
+  return (
+    <div className="setting is-tall" id="set-floor-check">
+      <CheckField name="floor-check" kind={floor.checks === "sources" ? floor.kind : ""} check={check} command={testCommand} set={(c) => { saver.clear(); setD({ ...d, ...c }); }} />
+      {words && floor.checks !== "sources" && !dirty && <small>Right now: {words[0]!.toLowerCase()}{words.slice(1)}.</small>}
+      {dirty && <div className="buttons"><button className="main" disabled={check === "command" && !testCommand.trim()} onClick={async () => { if (await saver.save("")) setD({}); }}>Save</button><button className="quiet" onClick={() => { setD({}); saver.clear(); }}>Leave it as it was</button></div>}
+      <Told saved={saver.saved} error={saver.error} />
+    </div>
+  );
+}
+
+const fixed = (sealed: boolean) => ["Every change is reviewed before it counts, and tested wherever a project has tests.", "Nothing reaches your main branch unless you approve it.", `Everyone works in their own folder. ${sealed ? "Their commands run sealed off from the rest of your computer." : "Until socat is installed, every command asks you first."}`, "People who are hired cannot hire others, approve work or get more access."];
 const Fixed = ({ sealed }: { sealed: boolean }) => (
   <section className="frame st-part st-fixed" aria-labelledby="fixed"><h3 id="fixed">What never changes</h3><p>These keep your projects safe. No setting can turn them off.</p><ul>{fixed(sealed).map((x) => <li key={x}><Icon kind="done" color="#7fe0a8" /> {x}</li>)}</ul></section>
 );

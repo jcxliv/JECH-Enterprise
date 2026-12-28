@@ -6,7 +6,7 @@ import { cat, nameSign, stringLights, tank, thing, trophyCase } from "../floor/f
 import { dark, light, Pix } from "../floor/pix.ts";
 
 /** Shows a drawing at a whole-number zoom. */
-function Picture({ pix, zoom, className }: { pix: Pix; zoom: number; className: string }) {
+export function Picture({ pix, zoom, className }: { pix: Pix; zoom: number; className: string }) {
   const ref = useRef<HTMLCanvasElement>(null), { width, height } = pix.canvas;
   useEffect(() => { const c = ref.current!.getContext("2d")!; c.clearRect(0, 0, width, height); c.drawImage(pix.canvas, 0, 0); }, [pix]);
   return <canvas ref={ref} className={className} width={width} height={height} style={{ width: width * zoom, height: height * zoom }} aria-hidden />;

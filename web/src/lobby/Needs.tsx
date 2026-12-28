@@ -12,7 +12,7 @@ import { Diff } from "../ui/Diff.tsx";
 /** What it is about, for a card that is still folded. */
 function gist(a: Need): string {
   const p = a.payload;
-  if (a.kind === "merge") return p.mission ? firstLine(p.report ?? "", 90) : "Finished, tested and reviewed. You decide whether it goes in.";
+  if (a.kind === "merge") return p.mission ? firstLine(p.report ?? "", 90) : `Finished, ${{ tests: "tested and reviewed", review: "reviewed, but not tested", sources: "with every source checked" }[(p.checked ?? "tests") as "tests"]}. You decide whether it goes in.`;
   if (a.kind === "brief") return "Correct it and approve it.";
   if (a.kind === "task") return firstLine(p.summary ?? "", 90);
   return firstLine(String((p.tool === "Bash" ? p.input.command : "") || p.summary || p.found || p.question || p.why || p.reason || ""), 90);
@@ -29,9 +29,10 @@ export function Needs({ s }: { s: LobbyState }) {
   // Something new in an empty list opens by itself. After an answer the next one
   // stays folded, so a second click can never land on a card nobody has read.
   useEffect(() => { if (!before.current && needs.length) { setOpen(needs[0]!.id); setSaid(""); } before.current = needs.length; }, [needs]);
-  const answered = (a: Need) => (ok: boolean, text: string) => {
-    setSaid(thanks(a, ok, text)); setOpen(null);
-    if (ok && a.kind === "merge") play("merged");
+  const answered = (a: Need) => (ok: boolean, text: string, note = "") => {
+    // With a note, something else happened first, so nothing is merged yet.
+    setSaid(note ? `${a.floorName}: ${note}` : thanks(a, ok, text)); setOpen(null);
+    if (ok && !note && a.kind === "merge") play("merged");
     // A long card just folded, so go back to where the confirmation is.
     if (box.current!.getBoundingClientRect().top < 0) box.current!.scrollIntoView({ block: "start" });
   };
@@ -56,7 +57,7 @@ export function Needs({ s }: { s: LobbyState }) {
 }
 
 /** The same card as on its floor. What it needs to know comes from that floor while it is open. */
-function Full({ a, done }: { a: Need; done: (ok: boolean, text: string) => void }) {
+function Full({ a, done }: { a: Need; done: (ok: boolean, text: string, note?: string) => void }) {
   const [s, setS] = useState<OpenState | null>(null), [diff, setDiff] = useState<{ title: string; path: string } | null>(null);
   useEffect(() => listen(a.floor_id, (x) => { if (x.floor) setS(x); }, () => {}), [a.floor_id]);
   if (!s) return <p className="empty lb-wait">Getting the details…</p>;
