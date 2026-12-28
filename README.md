@@ -28,7 +28,7 @@ You need Linux, or Windows with WSL2, plus:
 
 - Node 24 or later
 - Claude Code, installed and signed in with your own account (`claude`)
-- `sudo apt-get install bubblewrap socat`
+- `sudo apt-get install bubblewrap socat` (add `poppler-utils` if research floors should read long PDFs)
 
 ```bash
 npm install
