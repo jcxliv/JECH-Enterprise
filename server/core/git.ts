@@ -166,7 +166,7 @@ export class Repo {
    */
   async undoMerge(sha: string, message: string, scratch: string, check: (dir: string) => Promise<void>): Promise<string> {
     const onMain = (await git(["rev-parse", "--abbrev-ref", "HEAD"], this.path)).trim() === this.main;
-    if (onMain && (await git(["status", "--porcelain", "-uno"], this.path)).trim()) {
+    if (onMain && (await this.unsaved())) {
       throw new Error(`your ${this.main} branch has uncommitted changes; commit or stash them, then undo again`);
     }
     if (!(await this.contains(this.main, sha))) throw new Error("that change is not on main any more");
@@ -186,13 +186,22 @@ export class Repo {
     } finally { await this.removeWorktree(scratch); }
   }
 
+  /** Whether the owner has changes that are not saved in git yet. Goes by what files say, not by dates or line endings. */
+  async unsaved(): Promise<boolean> {
+    if (!(await git(["status", "--porcelain", "-uno"], this.path)).trim()) return false;
+    if ((await git(["diff", "--name-only", "HEAD"], this.path)).trim() || (await git(["diff", "--name-only", "--cached"], this.path)).trim()) return true;
+    // Only the line endings differ, for example after saving in a Windows editor. Let git take note, or it would refuse to merge.
+    await git(["add", "-u"], this.path);
+    return false;
+  }
+
   async mainMoved(): Promise<boolean> { return !(await this.contains(this.work, this.main)); }
 
   /** Merge the approved work into main. Never touches a main that has unsaved changes. */
   async mergeToMain(message: string, scratch: string): Promise<string> {
     const head = (await git(["rev-parse", "--abbrev-ref", "HEAD"], this.path)).trim();
     if (head === this.main) {
-      if ((await git(["status", "--porcelain", "-uno"], this.path)).trim()) {
+      if (await this.unsaved()) {
         throw new Error(`your ${this.main} branch has uncommitted changes; commit or stash them, then approve again`);
       }
       try { await git(["merge", "--no-ff", "--no-verify", "-m", message, this.work], this.path); }

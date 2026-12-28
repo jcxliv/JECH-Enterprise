@@ -1228,6 +1228,7 @@ export class Floor {
       const changed = await this.repo.changedFiles(this.repo.main, this.repo.work);
       if (!isVisible(changed)) return [];
       const take = async (folder: string, from: string) => {
+        await this.repo.removeWorktree(folder);
         await this.repo.addWorktree(folder, null, from);
         if (this.row.setup_command) await this.command(this.row.setup_command, folder, true);
         return (await this.shoot(folder, pagesOf(folder, changed))).pictures;
@@ -1331,6 +1332,7 @@ export class Floor {
 
   private finishGoal(a: ApprovalRow): Promise<string | void> { return this.alone(() => this.mergeGoal(a)); }
   private async mergeGoal(a: ApprovalRow): Promise<string | void> {
+    if (this.store.approval(a.id).status !== "pending") throw new Error("this request was already answered");
     const goal = this.store.goal(a.goal_id!);
     const mission = goal.mission_id === null ? null : this.store.mission(goal.mission_id);
     const whole = mission?.status === "awaiting_merge" ? mission : null;

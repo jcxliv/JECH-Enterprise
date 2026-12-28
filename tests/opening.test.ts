@@ -7,7 +7,7 @@ import { kindOf, kinds } from "../server/core/kinds.ts";
 import { runSandboxed } from "../server/core/sandbox.ts";
 import { presets } from "../server/core/staff.ts";
 import { createProject, detect, folderName, listFolders, lookAt, shown, startGit, toPath } from "../server/project/folders.ts";
-import { git } from "../server/core/git.ts";
+import { git, Repo } from "../server/core/git.ts";
 import { project, sh, simple, startApp, task, type FakeTurn } from "./helpers.ts";
 
 test("paths can be typed the Windows way", () => {
@@ -69,6 +69,14 @@ test("a folder that only looks changed because of Windows line endings is clean"
   utimesSync(join(path, "a.txt"), 1, 1);
   assert.notEqual(await git(["status", "--porcelain"], path), "");
   assert.equal(await git(["-c", "core.autocrlf=input", "status", "--porcelain"], path), "", "what the app uses for Windows folders");
+  // A Windows editor saved a file in a project that has the Linux way: nothing really changed.
+  sh(path, "config", "core.autocrlf", "input");
+  rmSync(join(path, "a.txt")); sh(path, "checkout", "--", "a.txt");
+  writeFileSync(join(path, "a.txt"), "one\r\ntwo\r\n");
+  const repo = await Repo.open(path);
+  assert.equal(await repo.unsaved(), false);
+  writeFileSync(join(path, "a.txt"), "one\r\nthree\r\n");
+  assert.equal(await repo.unsaved(), true);
 });
 
 test("a new project goes from an idea to a first plan with its folder, people, brief and goal", async (t) => {

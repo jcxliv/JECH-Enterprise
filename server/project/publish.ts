@@ -114,7 +114,7 @@ export async function getNewer(repo: Repo): Promise<number> {
   if (state.total) throw new Error(newer(state));
   const onMain = (await git(["rev-parse", "--abbrev-ref", "HEAD"], repo.path)).trim() === repo.main, ref = `refs/jech/published/${repo.main}`;
   if (onMain) {
-    if ((await git(["status", "--porcelain", "-uno"], repo.path)).trim()) throw new Error(`your ${repo.main} branch has uncommitted changes; commit or stash them first`);
+    if (await repo.unsaved()) throw new Error(`your ${repo.main} branch has uncommitted changes; commit or stash them first`);
     await git(["merge", "--ff-only", "--no-verify", ref], repo.path);
   } else await git(["update-ref", `refs/heads/${repo.main}`, ref, state.sha], repo.path);
   return state.behind;
