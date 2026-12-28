@@ -1,25 +1,28 @@
 // Where everything stands. There is a wide floor for desktops and a tall one
 // for phones; both show the same rooms and mean the same things.
 
-export type RoomId = "manager" | "meeting" | "review" | "archive" | "open" | "arcade" | "power";
+export type RoomId = "manager" | "meeting" | "review" | "archive" | "open" | "arcade" | "power" | "lobby";
 /** A room's back wall fills the top `wall` pixels of its box. */
 export interface Room { id: RoomId; x: number; y: number; w: number; h: number; wall: number; sign?: string; /** Middle of the doorway in its own back wall. */ door?: number; windows?: number[] }
 export type Seat = "desk" | "sofa" | "left" | "right" | "behind" | "stand";
-export interface Spot { x: number; y: number; seat: Seat; /** Walked in order when coming from the corridor. */ way: [number, number][]; /** Lowers the name a little, so it clears a neighbour's. */ low?: number }
+export interface Spot { x: number; y: number; seat: Seat; /** Walked in order when coming from the corridor. */ way: [number, number][]; /** Lowers the name a little, so it clears a neighbour's. */ low?: number; /** Puts the bubble beside the head, where someone's name is right above. */ beside?: boolean }
 export interface Place { id: string; x: number; y: number }
-export interface Layout {
+/**
+ * Places of the core team are labelled with the first crew, who had them first.
+ * On every other floor the person with the same job sits there.
+ */
+export type Post = "Morgan" | "Robin" | "Sam" | "Quinn";
+export const postsOf = (c: { manager: string; builders: string[]; reviewer: string }): Record<Post, string> => ({ Morgan: c.manager, Robin: c.builders[0]!, Sam: c.builders[1]!, Quinn: c.reviewer });
+/** Any picture people walk around in: a floor, or the lobby. */
+export interface Ground {
   w: number; h: number; corridor: number;
   rooms: Room[];
   /** Doorways from the open floor up into the top rooms. */
   doors: { x: number; sign: string }[];
-  /** The core team's own places. At the table, hired people use whichever builder's seat is free. */
-  desks: Record<string, Spot>; table: Record<string, Spot>; sofa: Record<string, Spot>; party: Record<string, Spot>;
-  /** Shared by whoever needs them: two people build at once, and one adviser reads at a time. */
-  spare: Spot[]; reading: Spot;
-  /** Where hired people and visiting contractors spend a break. */
-  free: Spot[]; visitors: Spot[];
   /** Everyone who comes or goes uses the elevator. */
   lift: Spot;
+  /** Where an adviser reads, by the lamp. */
+  reading?: Spot;
   things: Place[];
   /** Things on walls. The y is their middle. */
   decor: Place[];
@@ -27,12 +30,21 @@ export interface Layout {
   lamps: { x: number; y: number; r: number }[];
   /** Flat rugs, painted on the floor. */
   rugs: { x: number; y: number; w: number; h: number; color: string; trim: string }[];
+}
+export interface Layout extends Ground {
+  /** The core team's own places. At the table, hired people use whichever builder's seat is free. */
+  desks: Record<string, Spot>; table: Record<string, Spot>; sofa: Record<string, Spot>; party: Record<string, Spot>;
+  /** Shared by whoever needs them: desks for hired builders, and a chair for the adviser who reads. */
+  spare: Spot[]; reading: Spot;
+  /** Where hired people and visiting contractors spend a break. */
+  free: Spot[]; visitors: Spot[];
   sign: { x: number; y: number; w: number };
   tray: { x: number; y: number }; beacon: { x: number; y: number }; shelf: { x: number; y: number }; battery: { x: number; y: number };
 }
 
 const at = (x: number, y: number, seat: Seat, ...way: [number, number][]): Spot => ({ x, y, seat, way });
 
+const beside = (spot: Spot): Spot => ({ ...spot, beside: true });
 /** The same place, with its name set lower. */
 const low = (spot: Spot): Spot => ({ ...spot, low: 11 });
 
@@ -63,7 +75,7 @@ const wide: Layout = {
     at(390, 200, "sofa", [365, 152], [365, 216]), at(230, 292, "sofa", [206, 152], [206, 262]), at(316, 158, "stand", [316, 152]),
     at(294, 292, "sofa", [206, 152], [206, 262], [294, 262]), at(440, 200, "sofa", [365, 152], [365, 216], [440, 216]), at(444, 151, "stand", [444, 152]),
   ],
-  visitors: [at(22, 178, "sofa", [38, 152]), at(22, 234, "sofa", [38, 152], [38, 228]), at(22, 290, "sofa", [38, 152], [38, 284])],
+  visitors: [at(22, 178, "sofa", [38, 152]), at(22, 234, "sofa", [38, 152], [38, 228]), at(22, 290, "sofa", [38, 152], [38, 284])].map(beside),
   lift: at(24, 133, "stand", [24, 152]),
   things: [
     { id: "desk:Morgan", x: 46, y: 88 }, { id: "desk:Quinn", x: 334, y: 88 }, { id: "desk:Robin", x: 72, y: 210 }, { id: "desk:Sam", x: 164, y: 210 }, { id: "desk:one", x: 72, y: 281 }, { id: "desk:two", x: 164, y: 281 },

@@ -12,7 +12,7 @@ const order = ["page", "styling", "code", "picture", "text", "file", "settings",
 export const byInterest = (a: FileChange, b: FileChange) => order.indexOf(kindOf(a.path)) - order.indexOf(kindOf(b.path)) || a.path.localeCompare(b.path);
 
 export const changeWord = { added: "New", changed: "Changed", removed: "Removed", renamed: "Moved" } as const;
-export const names = (list: string[]) => new Intl.ListFormat("en", { type: "conjunction" }).format(list);
+export const names = (list: string[], type: "conjunction" | "disjunction" = "conjunction") => new Intl.ListFormat("en", { type }).format(list);
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export const firstLine = (text: string, max = 90) => { const line = text.trim().split("\n")[0]!; return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line; };
 

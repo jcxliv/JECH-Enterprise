@@ -26,7 +26,7 @@ function grow(paths: string[], marked: Set<string>): Folder {
 }
 
 export function Files({ s, path, go }: { s: OpenState; path: string | null; go: Go }) {
-  const { data, error } = useFresh<FileList>("project/files", s);
+  const { data, error } = useFresh<FileList>("project/files", s.floor.id, s);
   const view = useRef<HTMLDivElement>(null), wide = useWide();
   const tree = useMemo(() => {
     if (!data) return null;
@@ -55,7 +55,7 @@ export function Files({ s, path, go }: { s: OpenState; path: string | null; go: 
         {data.total > data.files.length && <p className="pr-soft">Showing the first {data.files.length.toLocaleString()} of {data.total.toLocaleString()} files.</p>}
       </nav>
       <div ref={view} className="pr-panel pr-view">
-        {current ? <Viewer key={current} path={current} front={current === data.readme} exists={known.has(current)} mark={tree.recent.get(current)} now={tree.now.get(current)} beat={data.commit} go={go} open={openFrom(current)} />
+        {current ? <Viewer key={current} floor={s.floor.id} path={current} front={current === data.readme} exists={known.has(current)} mark={tree.recent.get(current)} now={tree.now.get(current)} beat={data.commit} go={go} open={openFrom(current)} />
           : <div className="pr-none"><h2>No front page yet</h2><p>A README file is a project's front page. This project does not have one, but your team could write it. Until then, pick a file to look inside.</p></div>}
       </div>
     </div>
@@ -78,14 +78,14 @@ function Branch({ f, top, tree, current, pick }: { f: Folder; top?: boolean; tre
   return top ? inside : <details open={tree.small || f.busy || current?.startsWith(`${f.path}/`)}><summary>{f.name}</summary>{inside}</details>;
 }
 
-function Viewer({ path, front, exists, mark, now, beat, go, open }: { path: string; front: boolean; exists: boolean; mark?: Mark; now?: Now; beat: string; go: Go; open: (to: string) => (() => void) | null }) {
+function Viewer({ floor, path, front, exists, mark, now, beat, go, open }: { floor: number; path: string; front: boolean; exists: boolean; mark?: Mark; now?: Now; beat: string; go: Go; open: (to: string) => (() => void) | null }) {
   const [file, setFile] = useState<FileView | null>(null);
   const [error, setError] = useState("");
   const [plain, setPlain] = useState(false);
   useEffect(() => {
     if (!exists) return;
     let here = true;
-    get<FileView>(`project/file?${new URLSearchParams({ path })}`).then((f) => { if (here) { setFile(f); setError(""); } }, (e: Error) => { if (here) setError(e.message); });
+    get<FileView>(`project/file?${new URLSearchParams({ path })}`, floor).then((f) => { if (here) { setFile(f); setError(""); } }, (e: Error) => { if (here) setError(e.message); });
     return () => { here = false; };
   }, [path, exists, beat]);
   const doc = file?.kind === "text" && file.text.length < 60_000 && /\.(md|markdown)$/i.test(path);

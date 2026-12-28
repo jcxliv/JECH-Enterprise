@@ -1,4 +1,4 @@
-import type { Layout, Room, RoomId } from "./layout.ts";
+import type { Ground, Room, RoomId } from "./layout.ts";
 import { dark, light, mix, Pix } from "./pix.ts";
 
 // Floors, walls, windows and the sky outside, painted once per change of light.
@@ -9,7 +9,7 @@ export function phaseOf(hour: number): Phase {
   return hour < 6 ? "night" : hour < 8 ? "dawn" : hour < 17 ? "day" : hour < 20 ? "dusk" : "night";
 }
 const CAP = "#40305c", CAP_LIGHT = "#5f4a80";
-interface Style { wall: string; panel: string; floor: string; kind: "planks" | "carpet" | "tiles" | "arcade" }
+interface Style { wall: string; panel: string; floor: string; kind: "planks" | "carpet" | "tiles" | "arcade" | "marble" }
 const styles: Record<RoomId, Style> = {
   manager: { wall: "#8fae8b", panel: "#a9673f", floor: "#a8683f", kind: "planks" },
   meeting: { wall: "#6f9cc0", panel: "#48708f", floor: "#4c8f93", kind: "carpet" },
@@ -18,9 +18,13 @@ const styles: Record<RoomId, Style> = {
   open: { wall: "#efd8ae", panel: "#c08050", floor: "#d6a672", kind: "planks" },
   arcade: { wall: "#7a4fa8", panel: "#e8709a", floor: "#3c2c64", kind: "arcade" },
   power: { wall: "#7683ac", panel: "#525d88", floor: "#5a648c", kind: "tiles" },
+  lobby: { wall: "#7f5f94", panel: "#7d4a34", floor: "#e3cfae", kind: "marble" },
 };
+/** Wallpaper and paneling of the open floor. Each floor has its own, so the owner sees at once which one this is. */
+const papers = [{ wall: "#efd8ae", panel: "#c08050" }, { wall: "#b9d3a8", panel: "#6f8f5e" }, { wall: "#a9cbe0", panel: "#5c84a6" }, { wall: "#f0c0a8", panel: "#b06a58" }, { wall: "#cdbbe6", panel: "#8069ab" }, { wall: "#f2d484", panel: "#b98a3c" }, { wall: "#a8d6cb", panel: "#4d9488" }, { wall: "#e6b7c8", panel: "#a86482" }];
+export const paperOf = (floor: number) => papers[(((floor - 1) % papers.length) + papers.length) % papers.length]!;
 
-function sky(p: Pix, x: number, y: number, w: number, h: number, phase: Phase, seed: number) {
+export function sky(p: Pix, x: number, y: number, w: number, h: number, phase: Phase, seed: number) {
   const bands = { day: ["#6db7ea", "#8ccbf0", "#aeddf5", "#cfeef8"], dawn: ["#7f86c9", "#c59ac8", "#f3b6b0", "#ffd9b0"], dusk: ["#5b4a93", "#a65a93", "#e9776f", "#ffb765"], night: ["#141a3d", "#1a2250", "#232c61", "#2e3872"] }[phase];
   bands.forEach((c, i) => p.box(x, y + Math.floor((h * i) / 4), w, Math.ceil(h / 4), c));
   if (phase === "night") { for (let i = 0; i < 6; i++) p.box(x + ((i * 11 + seed * 7) % w), y + ((i * 5 + seed) % Math.floor(h * 0.6)), 1, 1, i % 3 ? "#cfd8ff" : "#fff3c8"); if (seed % 3 === 0) p.oval(x + w - 6, y + 5, 3, 3, "#fff3cf").box(x + w - 9, y + 3, 2, 3, bands[1]!); }
@@ -36,7 +40,7 @@ function sky(p: Pix, x: number, y: number, w: number, h: number, phase: Phase, s
   }
 }
 const WINDOW = { w: 28, h: 20 };
-function windowAt(p: Pix, cx: number, top: number, phase: Phase, seed: number) {
+export function windowAt(p: Pix, cx: number, top: number, phase: Phase, seed: number) {
   const { w, h } = WINDOW, x = cx - w / 2, frame = "#f4e6cc";
   p.box(x - 3, top - 3, w + 6, h + 6, dark(frame, 0.45)).box(x - 2, top - 2, w + 4, h + 4, frame).box(x - 2, top + h + 1, w + 4, 1, dark(frame, 0.2));
   sky(p, x, top, w, h, phase, seed);
@@ -58,13 +62,14 @@ function floorOf(p: Pix, r: Room) {
   }
   if (s.kind === "carpet") { for (let j = 0; j < h; j += 4) for (let i = (j / 4) % 2 ? 2 : 0; i < w; i += 4) p.box(x + i, y + j, 1, 1, dark(c, 0.12)); p.box(x + 3, y + 3, w - 6, 1, light(c, 0.2)).box(x + 3, y + h - 4, w - 6, 1, light(c, 0.2)).box(x + 3, y + 3, 1, h - 6, light(c, 0.2)).box(x + w - 4, y + 3, 1, h - 6, light(c, 0.2)); }
   if (s.kind === "tiles") for (let j = 0; j < h; j += 12) for (let i = 0; i < w; i += 12) p.box(x + i, y + j, 11, 11, (i + j) % 24 ? c : light(c, 0.07)).box(x + i, y + j, 11, 1, light(c, 0.16)).box(x + i + 1, y + j + 1, 1, 1, dark(c, 0.3)).box(x + i + 9, y + j + 9, 1, 1, dark(c, 0.3));
+  if (s.kind === "marble") for (let j = 0, n = 0; j < h; j += 14, n++) for (let i = 0, m = 0; i < w; i += 14, m++) { const t = (n + m) % 2 ? c : dark(c, 0.13); p.box(x + i, y + j, 14, 14, t).box(x + i, y + j, 14, 1, light(t, 0.25)).box(x + i, y + j, 1, 14, light(t, 0.12)); if ((n * 7 + m * 3) % 5 === 0) p.box(x + i + 4, y + j + 5, 4, 1, light(t, 0.35)).box(x + i + 7, y + j + 6, 3, 1, light(t, 0.3)); }
   if (s.kind === "arcade") for (let i = 0; i < (w * h) / 38; i++) p.box(x + ((i * 37) % w), y + ((i * 53 + i * i) % h), i % 3 ? 2 : 1, i % 4 ? 1 : 2, ["#6fd0c0", "#ff8fa8", "#ffcb5c", "#8f7ae0"][i % 4]!);
   // The wall's own shadow, then the side walls'.
   p.box(x, y, w, 3, "rgba(28,16,60,.28)").box(x, y + 3, w, 2, "rgba(28,16,60,.14)").box(x, y, 2, h, "rgba(28,16,60,.14)");
   p.c.restore();
 }
-function wallOf(p: Pix, r: Room, doors: number[]) {
-  const s = styles[r.id], { x, y, w, wall } = r, rail = wall - 10;
+function wallOf(p: Pix, r: Room, doors: number[], paper?: { wall: string; panel: string }) {
+  const s = { ...styles[r.id], ...(r.id === "open" ? paper : {}) }, { x, y, w, wall } = r, rail = wall - 10;
   p.c.save(); p.c.beginPath(); p.c.rect(x, y, w, wall); p.c.clip();
   p.box(x, y, w, wall, s.wall);
   if (r.id === "archive" || r.id === "power") { for (let j = 0; j < rail; j += 5) for (let i = (j / 5) % 2 ? 5 : 0; i < w; i += 10) p.box(x + i, y + j, 1, 5, dark(s.wall, 0.12)); for (let j = 4; j < rail; j += 5) p.box(x, y + j, w, 1, dark(s.wall, 0.12)); }
@@ -79,14 +84,14 @@ function wallOf(p: Pix, r: Room, doors: number[]) {
   p.c.restore();
 }
 /** The line of wall that people walk behind, with real gaps for the doors. */
-export function wallStrip(layout: Layout, room: Room): Pix {
+export function wallStrip(layout: Ground, room: Room, paper?: { wall: string; panel: string }): Pix {
   const p = new Pix(layout.w, room.wall + 4).at(0, 4 - room.y);
   const doors = room.id === "open" ? layout.doors.map((d) => d.x) : room.door ? [room.door] : [];
   p.box(room.x - 4, room.y - 4, room.w + 8, 4, CAP).box(room.x - 4, room.y - 4, room.w + 8, 1, CAP_LIGHT);
-  wallOf(p, room, doors);
+  wallOf(p, room, doors, paper);
   return p;
 }
-export function paintRooms(layout: Layout, phase: Phase, open: (reward: string) => boolean): Pix {
+export function paintRooms(layout: Ground, phase: Phase, open: (reward: string) => boolean): Pix {
   const p = new Pix(layout.w, layout.h);
   p.box(0, 0, layout.w, layout.h, CAP);
   for (const r of layout.rooms) {
@@ -98,9 +103,9 @@ export function paintRooms(layout: Layout, phase: Phase, open: (reward: string) 
     (r.windows ?? []).forEach((x, i) => windowAt(p, x, r.y + 5, phase, i * 2 + r.x));
   }
   // The floor carries on through each doorway.
-  const open_ = layout.rooms.find((r) => r.id === "open")!;
+  const open_ = layout.rooms.find((r) => r.id === "open");
   const step = (x: number, y: number, h: number) => p.box(x - 10, y, 20, h, "#a8683f").box(x - 10, y, 20, h, "rgba(28,16,60,.2)").box(x - 10, y + h - 3, 20, 1, "#e0b27c");
-  for (const d of layout.doors) step(d.x, open_.y - 4, open_.wall + 4);
+  if (open_) for (const d of layout.doors) step(d.x, open_.y - 4, open_.wall + 4);
   for (const r of layout.rooms) if (r.door) step(r.door, r.y - 4, r.wall + 4);
   for (const g of layout.rugs) {
     p.box(g.x + 1, g.y + 1, g.w, g.h, "rgba(28,16,60,.2)").box(g.x, g.y, g.w, g.h, g.color).box(g.x + 2, g.y + 2, g.w - 4, g.h - 4, g.trim).box(g.x + 3, g.y + 3, g.w - 6, g.h - 6, g.color);
@@ -111,7 +116,8 @@ export function paintRooms(layout: Layout, phase: Phase, open: (reward: string) 
 }
 
 // Light. The floor is multiplied by this picture, so white leaves it alone.
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+/** Turns a smooth change into a pattern of dots. */
+export const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 export interface Lamp { x: number; y: number; r: number }
 const tones = { day: { base: "#f3ecf5", lamp: "#ffffff" }, dawn: { base: "#cbb2cc", lamp: "#fff0e2" }, dusk: { base: "#b893b4", lamp: "#ffe9c8" }, night: { base: "#6c69aa", lamp: "#ffeecb" }, paused: { base: "#50507e", lamp: "#b3a6c0" } };
 /** The outer wall, as dark as the light makes it. */
@@ -119,7 +125,7 @@ export function wallTone(phase: Phase, paused: boolean): string {
   const at = (c: string, i: number) => parseInt(c.slice(i, i + 2), 16), base = tones[paused ? "paused" : phase].base;
   return `#${[1, 3, 5].map((i) => Math.round((at(CAP, i) * at(base, i)) / 255).toString(16).padStart(2, "0")).join("")}`;
 }
-export function paintLight(p: Pix, layout: Layout, phase: Phase, paused: boolean, desks: Lamp[]): void {
+export function paintLight(p: Pix, layout: Ground, phase: Phase, paused: boolean, desks: Lamp[]): void {
   const { w, h } = layout, glow = new Float32Array(w * h);
   const tone = tones[paused ? "paused" : phase];
   const pool = ({ x, y, r }: Lamp, k = 1) => {
