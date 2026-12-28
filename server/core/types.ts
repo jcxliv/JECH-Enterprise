@@ -69,7 +69,7 @@ export interface GoalRow {
   id: number; floor_id: number; text: string; status: GoalStatus;
   summary: string; manager_session: string | null; created_at: number;
   mode: Mode; mission_id: number | null;
-  /** The merge commit on main, once approved. */
+  /** The merge commit on main, once approved. Empty if nothing had to change. */
   merge_sha: string | null; merged_at: number | null;
   /** 1 when the owner took this change back out of main. */
   undone: number;
