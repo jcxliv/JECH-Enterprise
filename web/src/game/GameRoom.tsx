@@ -2,14 +2,14 @@ import type { OpenState } from "../api.ts";
 import { Cup, RewardArt } from "./Art.tsx";
 import { Portrait } from "./Portrait.tsx";
 import { Wardrobe } from "./Wardrobe.tsx";
+import { hiredHere, link, record, worksHere } from "../team/who.ts";
 import { XpBar } from "./XpBar.tsx";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const did = { manager: (n: number) => `${plural(n, "goal")} merged`, builder: (n: number) => `${plural(n, "task")} built and merged`, reviewer: (n: number) => `${plural(n, "merged task")} reviewed` };
 
 export function GameRoom({ s }: { s: OpenState }) {
   const { floor, pending, agents, trophies, rewards, merged } = s.progress, main = s.floor.main_branch;
-  const won = trophies.filter((t) => t.earnedAt), next = rewards.find((r) => r.level > floor.level);
+  const won = trophies.filter((t) => t.earnedAt), hired = hiredHere(s), next = rewards.find((r) => r.level > floor.level);
   return (
     <main className="room game">
       <section className="frame standing" aria-labelledby="standing">
@@ -20,7 +20,8 @@ export function GameRoom({ s }: { s: OpenState }) {
           <p>{floor.xp} XP. {floor.to - floor.xp} more to level {floor.level + 1}.{pending > 0 && <span className="waiting"> {pending} XP counts once you merge the finished work.</span>}</p>
           <p className="rule">XP comes only from tasks that were tested, reviewed and merged into {main}: {plural(merged.tasks, "task")} in {plural(merged.goals, "goal")} so far. Undoing a goal takes its XP back.</p>
         </div>
-        <ul className="staff">{agents.map((a) => <li key={a.name}><Portrait name={a.name} /><div><strong>{a.name}</strong> <span className="lv">Lv {a.level}</span><XpBar level={a} label={`${a.name}'s XP`} /><small>{a.title}. {did[a.role](a.count)}.</small></div></li>)}</ul>
+        <ul className="staff">{agents.map((a) => <li key={a.name}><Portrait name={a.name} /><div><strong>{a.name}</strong> <span className="lv">Lv {a.level}</span><XpBar level={a} label={`${a.name}'s XP`} /><small>{a.title}. {record[a.role](a.count)}.</small></div></li>)}</ul>
+        {hired.length > 0 && <p className="rule">Hired specialists earn XP too. See their levels on the <a href={link.team}>Team page</a>.</p>}
       </section>
 
       <section className="frame" aria-labelledby="levels">
@@ -40,7 +41,7 @@ export function GameRoom({ s }: { s: OpenState }) {
           </li>))}</ul>
       </section>
 
-      <Wardrobe agents={agents} />
+      <Wardrobe agents={[...agents, ...s.staff.filter((e) => e.status !== "left" && worksHere(s, e))]} />
     </main>
   );
 }

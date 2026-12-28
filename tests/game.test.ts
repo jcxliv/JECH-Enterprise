@@ -115,7 +115,7 @@ test("trophies follow the merged history", () => {
   assert.equal(o.trophy("roll").have, 5, "a second try ends the streak but keeps the best");
   assert.equal(o.trophy("pace").have, 2);
   assert.equal(o.trophy("ten").have, 7);
-  const mission = o.store.addMission({ floor_id: o.floor, text: "m", finish: "f", mode: "autopilot", max_hours: 1, max_tasks: 5 }).id;
+  const mission = o.store.addMission({ floor_id: o.floor, text: "m", finish: "f", mode: "autopilot", max_hours: 1, max_tasks: 5, max_contractors: 0 }).id;
   o.goal("banked", [{}], { mission });
   assert.equal(o.trophy("mission").earnedAt, null);
   o.goal("complete", [{}], { mission, day: 2 });

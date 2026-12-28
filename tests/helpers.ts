@@ -24,7 +24,7 @@ export function fakeEngine(script: Script): AgentEngine {
   return { name: "fake", start(options) {
     const listeners = new Set<(e: AgentEvent) => void>();
     const emit = (e: AgentEvent) => { for (const l of listeners) l(e); };
-    const role: Role = options.instructions!.includes("the floor manager of") ? "manager" : options.instructions!.includes(", the reviewer on") ? "reviewer" : "builder";
+    const role: Role = options.instructions!.includes("the floor manager of") ? "manager" : options.instructions!.includes(", the reviewer on") ? "reviewer" : options.instructions!.includes(", an adviser on") ? "adviser" : "builder";
     let over = false;
     const turn: FakeTurn = {
       role, prompt: options.prompt, cwd: options.cwd, resumed: !!options.resume, options, emit,

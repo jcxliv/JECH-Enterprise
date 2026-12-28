@@ -14,7 +14,11 @@ export interface Trophy {
 }
 /** Something that appears on the floor from this level on. Cosmetic only. */
 export interface Reward { id: string; level: number; name: string; about: string }
+/** One person's record across the company. */
+export type Person = Level & { count: number };
 export interface Progress {
+  /** Hired people by name, contractors included. */
+  people: Record<string, Person>;
   floor: Level;
   /** XP waiting for the owner to merge the work that earned it. */
   pending: number;
