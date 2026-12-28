@@ -54,6 +54,8 @@ async function rehearse(): Promise<void> {
   if (existsSync(browser)) execFileSync("cp", ["-r", browser, join(dir, "home", "browser")]);
   const began = Date.now(), at = () => `${String(Math.round((Date.now() - began) / 1000)).padStart(5)}s`, say = (text: string) => console.log(`${at()} ${text}`);
   let app: ChildProcess;
+  // Whatever goes wrong here, nobody keeps working in the background.
+  process.on("exit", () => app?.kill("SIGKILL"));
   const boot = async () => {
     app = spawn(process.execPath, [import.meta.filename, "--serve", dir], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, JECH_PORT: String(port) } });
     await new Promise<void>((ok, no) => { app.stdout!.on("data", (d) => { if (String(d).includes("is open")) ok(); }); app.once("exit", () => no(new Error("the app did not start"))); });
@@ -80,7 +82,7 @@ async function rehearse(): Promise<void> {
       const gone = new Promise((r) => app.once("exit", r)); app!.kill("SIGKILL"); await gone;
       await new Promise((r) => setTimeout(r, 4000)); orphans = working().length; await boot(); say("--- the app is open again");
     } else if (killed && !limited && (done || Date.now() - began > 6 * 60_000) && last.agents.some((a: any) => a.activity !== "idle")) { limited = true; say(`--- pretending the plan is used up for ${WAIT_S} seconds`); writeFileSync(join(dir, "limit"), ""); }
-    if (!last.mission || last.mission.status === "awaiting_merge") break;
+    if (last.lastMission && (!last.mission || last.mission.status === "awaiting_merge")) break;
     if (Date.now() - began > 45 * 60_000) { say("--- taking too long, stopping"); break; }
   }
   const m = last.lastMission, card = last.approvals.find((a: any) => a.kind === "merge"), lobby = await state(0), folders = readdirSync(join(dir, "home", "work"));
