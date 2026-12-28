@@ -89,7 +89,7 @@ export type NewWork = Omit<QueuedRow, "id" | "floor_id" | "created_at">;
 
 /** Something Valerie suggests. Nothing happens until the owner agrees. */
 export interface Offer {
-  id: number; status: "open" | "accepted" | "declined"; floorId: number; floor: string; why: string;
+  id: number; status: "open" | "accepted" | "declined"; /** What happened when the owner agreed. */ result?: "started" | "queued"; floorId: number; floor: string; why: string;
   work: NewWork; hires: { preset: string | null; title: string; brief: string; access: Access }[];
 }
 export interface DeskRow { id: number; ts: number; who: "You" | "Valerie" | "Platform"; text: string; offers: Offer[] }

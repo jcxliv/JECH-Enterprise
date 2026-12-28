@@ -416,7 +416,7 @@ test("Valerie suggests and never starts anything, and the owner can change what 
   assert.equal(store.goals(1)[0]!.text, "Add subtraction for whole numbers");
   assert.deepEqual(store.staff(1).map((e) => e.name), ["Tess"]);
   assert.match((await post(`desk/${desk[1].id}/offers/${offer.id}`, { ok: true })).error, /already answered/);
-  assert.equal((await state()).desk[1].offers[0].status, "accepted");
+  assert.deepEqual([(await state()).desk[1].offers[0].status, (await state()).desk[1].offers[0].result], ["accepted", "started"]);
   await post("desk/clear");
   assert.deepEqual([(await state()).desk, store.meta("chief.session")], [[], null]);
 });

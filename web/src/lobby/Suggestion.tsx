@@ -29,7 +29,7 @@ export function Suggestion({ s, deskId, o }: { s: LobbyState; deskId: number; o:
       <article className={`lb-offer is-${o.status}`} style={paper}>
         <header>{title}<strong>{firstLine(o.work.text, 90)}</strong></header>
         {o.status === "declined" ? <p>You said no to this.</p>
-          : <p role="status"><Icon kind={how === "queued" ? "turn" : "done"} color={how === "queued" ? "#ffcb5c" : "#7fe0a8"} /> <span>{how === "started" ? <><b>Started.</b> {f?.crew.manager ?? "The team"} is making a plan now, and shows it to you before anyone builds.</> : how === "queued" ? <><b>Waiting in line.</b> {o.floor} is busy. This starts by itself when it is done{line > 1 ? `, after ${count(line - 1, "other thing")} in the line` : ""}.</> : <>You gave this to {o.floor}.</>} {f && <a href={at(f.id).home}>Go to {f.name}</a>}</span></p>}
+          : <p role="status"><Icon kind={how === "queued" ? "turn" : "done"} color={how === "queued" ? "#ffcb5c" : "#7fe0a8"} /> <span>{how === "started" ? <><b>Started.</b> {f?.crew.manager ?? "The team"} is making a plan now, and shows it to you before anyone builds.</> : how === "queued" ? <><b>Waiting in line.</b> {o.floor} is busy. This starts by itself when it is done{line > 1 ? `, after ${count(line - 1, "other thing")} in the line` : ""}.</> : <>You gave this to {o.floor}. It {o.result === "queued" ? "joined the line" : "started right away"}.</>} {f && <a href={at(f.id).home}>Go to {f.name}</a>}</span></p>}
       </article>
     );
   }

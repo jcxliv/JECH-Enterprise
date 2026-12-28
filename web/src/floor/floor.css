@@ -62,3 +62,5 @@
 @media (max-width: 1250px) { .team { grid-template-columns: repeat(2, minmax(0, 1fr)); } .board { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .board .none { display: none; } }
 @media (max-width: 560px) { .lookups summary { grid-template-columns: 36px minmax(0, 1fr); } .lookups .state { grid-column: 2; } .lookups details > :not(summary) { margin-left: 0; } .team { gap: 4px; } .agent { grid-template-columns: 24px minmax(0, 1fr); padding: 8px; gap: 1px 10px; } .agent .portrait, .team .hired .portrait { width: 24px; height: 24px; } .team .hired .agent { grid-template-columns: 24px minmax(0, 1fr); padding: 8px; } .agent .name { gap: 4px; } .agent .name strong { white-space: nowrap; } .agent .role { font-size: 12px; } .board { grid-template-columns: minmax(0, 1fr); } .who { max-width: 190px; } }
 @media (prefers-reduced-motion: reduce) { .xp i { transition: none; } }
+
+.card .packages { margin: 0; padding-left: 18px; }

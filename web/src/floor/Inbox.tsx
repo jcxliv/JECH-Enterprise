@@ -34,7 +34,7 @@ export function headline(a: ApprovalRow): string {
     case "more": return `${a.actor} wants to add ${count(p.count, "task")}`;
     case "hire": return `Bring in ${aJob(p.title)}?`;
     case "brief": return `${a.actor}'s draft of the project brief`;
-    case "command": return `${a.actor} wants to ${p.tool === "Bash" ? "run a command" : `use ${p.tool}`}`;
+    case "command": return p.packages ? `${a.actor} needs ${p.packages.length === 1 ? "a package" : `${p.packages.length} packages`} from the internet` : `${a.actor} wants to ${p.tool === "Bash" ? "run a command" : `use ${p.tool}`}`;
     case "question": return `${a.actor} asks`;
     case "blocked": return p.planning ? "Planning got stuck" : `${a.actor} is stuck${p.attempts ? ` after ${p.attempts} tries` : ""}`;
     case "task": return "Finished task to check";
@@ -108,6 +108,12 @@ export function ApprovalCard({ a, s, showDiff, showTask, done }: { a: ApprovalRo
     <header><Portrait name={a.actor} /><div><h3>{headline(a)}</h3><p className="for">What {s.floor.name} is for</p></div></header>
     <BriefDraft a={a} now={s.floor.brief} done={done} />
   </article>;
+  if (a.kind === "command" && p.packages) return card(<>
+    {p.why && <p>{p.why}</p>}
+    <ul className="packages">{p.packages.map((n: string) => <li key={n}><code>{n}</code></li>)}</ul>
+    <p className="for">A package is code other people wrote. If you agree, JECH Enterprise downloads it into this task's folder. Its own install scripts don't run, and you see the change before you merge.</p>
+    {note("If you say no, say why (optional)", "Use what the project already has")}
+  </>, <><button className="main" disabled={busy} onClick={() => answer(true)}>Add {p.packages.length === 1 ? "it" : "them"}</button><button disabled={busy} onClick={() => answer(false)}>No, do without</button></>);
   if (a.kind === "command") return card(<>
     <pre>{p.tool === "Bash" ? p.input.command : JSON.stringify(p.input, null, 2)}</pre>
     {note("If you refuse, say why (optional)", "Use the existing helper instead")}

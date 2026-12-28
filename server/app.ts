@@ -337,7 +337,7 @@ export class App {
     }
     floor.staffMoved();
     const started = await floor.request(work);
-    save({ status: "accepted", work });
+    save({ status: "accepted", result: started, work });
     return { started, floor: offer.floorId };
   }
 }
