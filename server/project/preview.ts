@@ -105,7 +105,7 @@ class Preview {
     if (signal.aborted) throw new Stopped();
     if (row.setup_command) {
       this.message = "Running the setup command. This can take a minute…";
-      const r = await runSandboxed(row.setup_command, { cwd: this.dir, gitDir: repo.gitDir, network: true, hideHome: true, signal });
+      const r = await runSandboxed(row.setup_command, { cwd: this.dir, gitDir: repo.gitDir, network: true, signal });
       if (signal.aborted) throw new Stopped();
       if (!r.ok) throw new Problem("The setup command failed, so the project could not start.", r.output);
     }
@@ -156,7 +156,7 @@ class Preview {
     mkdirSync(this.link, { mode: 0o700 });
     // The sandbox has its own network, so the same port number is free inside it too.
     const script = `socat UNIX-LISTEN:${INSIDE}/${DOOR},fork TCP4:127.0.0.1:${this.port} 2>/dev/null &\nexport PORT=${this.port} HOST=127.0.0.1\n${command}`;
-    const { child, kill } = startSandboxed(script, { cwd: this.dir, gitDir: this.from.repo.gitDir, shared: { from: this.link, to: INSIDE }, hideHome: true });
+    const { child, kill } = startSandboxed(script, { cwd: this.dir, gitDir: this.from.repo.gitDir, shared: { from: this.link, to: INSIDE } });
     const add = (d: Buffer) => { this.output = (this.output + d).slice(-20_000); };
     child.stdout!.on("data", add);
     child.stderr!.on("data", add);

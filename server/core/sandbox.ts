@@ -8,8 +8,6 @@ export interface CommandOptions {
   cwd: string; gitDir: string; network?: boolean; timeoutMs?: number; signal?: AbortSignal;
   /** One more folder the command may write to, and where it sees it. */
   shared?: { from: string; to: string };
-  /** Hide the whole home folder except developer tools, for code that can pass on what it reads. */
-  hideHome?: boolean;
 }
 export type CommandRunner = (command: string, options: CommandOptions) => Promise<CommandResult>;
 
@@ -50,15 +48,9 @@ export function bwrapArgs(command: string, o: CommandOptions): string[] {
   const home = homedir();
   const path = (process.env.PATH ?? "/usr/bin:/bin").split(":").filter((p) => p && !p.startsWith("/mnt/")).join(":");
   const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"];
-  // Hide Windows drives and WSL's bridge to Windows, then private folders.
+  // Hide Windows drives and WSL's bridge to Windows, then the whole home folder except developer tools.
   for (const dir of ["/mnt", "/run"]) if (existsSync(dir)) args.push("--tmpfs", dir);
-  if (o.hideHome) args.push("--tmpfs", home, ...toolFolders().flatMap((dir) => ["--ro-bind", dir, dir]));
-  for (const dir of [".claude", ".ssh", ".aws", ".gnupg", ".config", ".docker", ".jech"]) {
-    if (existsSync(join(home, dir))) args.push("--tmpfs", join(home, dir));
-  }
-  for (const file of [".claude.json", ".npmrc", ".git-credentials", ".netrc", ".bash_history"]) {
-    if (existsSync(join(home, file))) args.push("--ro-bind", "/dev/null", join(home, file));
-  }
+  args.push("--tmpfs", home, ...toolFolders().flatMap((dir) => ["--ro-bind", dir, dir]));
   // DNS settings live under /mnt/wsl on WSL.
   if (o.network && existsSync("/mnt/wsl/resolv.conf")) args.push("--ro-bind", "/mnt/wsl/resolv.conf", "/mnt/wsl/resolv.conf");
   args.push("--ro-bind", o.gitDir, o.gitDir, "--bind", o.cwd, o.cwd);

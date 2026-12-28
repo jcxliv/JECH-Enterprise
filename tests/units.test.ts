@@ -63,6 +63,14 @@ test("test commands are isolated from the home folder, Windows drives and networ
   mkdirSync(cwd); mkdirSync(gitDir); writeFileSync(join(gitDir, "HEAD"), "x");
   const run = (c: string, timeoutMs?: number) => runSandboxed(c, { cwd, gitDir, timeoutMs });
   assert.ok((await run("echo hi > made.txt")).ok && existsSync(join(cwd, "made.txt")));
+  const priv = join(homedir(), `.jech-test-${process.pid}`);
+  writeFileSync(priv, "private words");
+  t.after(() => rmSync(priv, { force: true }));
+  for (const network of [false, true]) {
+    const seen = await runSandboxed(`cat ${priv} 2>/dev/null; ls -A ${homedir()}; node --version`, { cwd, gitDir, network });
+    assert.match(seen.output, /v\d+/, "tools still work");
+    assert.doesNotMatch(seen.output, /private words|jech-test-|\.bashrc|\.gitconfig|\.ssh|\.claude/m, "nothing in the home folder shows");
+  }
   await run(`echo no > ${outside}; echo no > ${gitDir}/HEAD; echo no > ${homedir()}/jech-escape.txt`);
   assert.ok(!existsSync(outside) && !existsSync(join(homedir(), "jech-escape.txt")));
   assert.equal((await run(`cat ${homedir()}/.claude/.credentials.json || ls -A /mnt | grep -v wsl`)).ok, false);

@@ -2,7 +2,7 @@
 
 A local, gamified workspace where each floor is a software project with its own team of Claude agents. You give a floor a goal. Morgan plans it, Robin and Sam build it, Quinn reviews it, and you approve what reaches your main branch.
 
-This first version has one floor.
+The Floor tab shows the team at work. The Project tab shows what your project is, what each merged goal changed, and lets you try it or undo a change. This version has one floor.
 
 ## Set up
 
@@ -19,7 +19,7 @@ npm start
 
 Open the full link it prints. The link contains a private key, so don't share it.
 
-No project handy? `npm run sample` makes a small one. `npm run demo` shows the floor with a scripted fake team and uses none of your Claude plan.
+No project handy? `npm run sample` makes a small notes page to practise on. `npm run demo` shows the floor with a scripted fake team and uses none of your Claude plan.
 
 ## How work gets done
 
@@ -29,13 +29,24 @@ No project handy? `npm run sample` makes a small one. `npm run demo` shows the f
 4. Accepted work is combined on the `jech/work` branch and tested again if anything else changed.
 5. You approve the merge into main. Three failed tries on a task also come to you.
 
+## Goals, missions and Autopilot
+
+A **goal** is one feature or fix. A **mission** is something bigger with a finish condition: Morgan plans one milestone at a time and replans after each. The team may only stop when the tests pass and Quinn agrees the finish condition is met, or when it reaches your time or task limit or makes no progress twice in a row.
+
+- **Supervised:** you approve the plan, every finished task and the merge.
+- **Milestone:** you approve each plan and each merge.
+- **Autopilot** (missions only): nothing waits for you. Unusual commands are refused, Morgan answers questions, and stuck tasks are skipped and reported. Work collects on `jech/work`, and main never changes until you approve the final report. Keep the computer awake and the app open.
+
+## Who decides what
+
 Agents judge how to do the work. Ordinary code decides task status, runs the tests, commits, merges and enforces limits, so an agent cannot mark its own work as done.
 
 ## Safety
 
 - Agents can only change files in their own work folder.
 - With `socat` installed, agents' shell commands run in Claude Code's sandbox. Without it, every command asks you first.
-- Your test command runs isolated, with no internet, home folder or Windows drives. The optional setup command does get internet.
+- Your test and setup commands, and anything you run from Try it, cannot see your home folder (except developer tools such as Node), your Windows drives or your login. Tests and previews have no internet. The setup command does, so it can download packages.
+- Agents get a short list of tools: reading, editing and running commands. The manager and reviewer can only read.
 - The app only listens on this computer and needs the private key.
 
 ## Your Claude account
@@ -49,7 +60,9 @@ JECH Enterprise starts the `claude` program you installed and signed in to. It n
 | `server/agents` | Starting and talking to Claude Code. All launch settings are in `claude.ts` |
 | `server/core` | Tasks, git, sandbox, permissions and the floor's loop (`floor.ts`) |
 | `server/mcp` | The tools agents use to reach the platform |
-| `web/src` | The interface; `scene.ts` draws the floor |
+| `server/project` | What changed, files and previews |
+| `server/game` | XP, levels and trophies, worked out from history |
+| `web/src` | The interface, one folder per part |
 | `~/.jech` | Your data: history and key in `private`, work folders in `work` |
 
 ## Commands
@@ -59,4 +72,4 @@ JECH Enterprise starts the `claude` program you installed and signed in to. It n
 | `npm test` | Tests with a fake agent, free to run |
 | `npm run typecheck` | Checks types |
 | `npm run proof` | Checks that Claude Code still works the way this app needs (uses a little of your plan) |
-| `npm run trial` | One real goal from start to finish on a throwaway project (uses some of your plan) |
+| `npm run trial` | One real goal from start to finish on a throwaway project (uses some of your plan). Add `-- --mission` for a small Autopilot mission |
