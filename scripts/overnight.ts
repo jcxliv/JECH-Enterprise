@@ -16,6 +16,7 @@ const plans: Record<string, { why: string; work: NewWork }> = {
 };
 
 const db = new DatabaseSync(join(process.env.JECH_HOME ?? join(homedir(), ".jech"), "private", "jech.db"));
+db.exec("PRAGMA busy_timeout = 3000");
 const floors = db.prepare("SELECT id, name FROM floors WHERE archived = 0").all() as { id: number; name: string }[];
 const offers = floors.filter((f) => plans[f.name]).map((f, i): Offer => ({ id: Date.now() * 10 + i, status: "open", action: "work", floorId: f.id, floor: f.name, hires: [], ...plans[f.name]! }));
 if (!offers.length) { console.error("Open the floors notes-web and notes-app first. npm run sample makes notes-web."); process.exit(1); }

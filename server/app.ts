@@ -58,6 +58,11 @@ export class App {
 
   async start(port: number): Promise<number> {
     const { store } = this.deps;
+    // Floors from before there were kinds get a fitting one, once. Kinds with other checks are left to the owner.
+    if (store.meta("kinds.guessed") === null) {
+      for (const f of store.floors()) if (f.kind === "software") try { const { kind } = detect(f.repo); if (kind && kindOf(kind).checks === "tests") store.updateFloor(f.id, { kind }); } catch { /* The folder is gone. */ }
+      store.meta("kinds.guessed", "1");
+    }
     if (store.meta("digest.seen") === null) store.meta("digest.seen", String(Date.now()));
     for (const row of this.deps.store.openFloors()) await this.open(row).catch((err) => { this.problems.set(row.id, `Could not open ${row.name}: ${err.message}`); });
     this.http = createServer((req, res) => {

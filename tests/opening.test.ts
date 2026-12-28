@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { App } from "../server/app.ts";
 import { kindOf, kinds } from "../server/core/kinds.ts";
 import { runSandboxed } from "../server/core/sandbox.ts";
 import { presets } from "../server/core/staff.ts";
@@ -239,4 +240,17 @@ test("Valerie finds folders, starts departments, and reopens and closes floors, 
   step = (v) => v.call("suggest_close", { floor: "Shop", why: "x" });
   await ask("close the shop");
   assert.match(got.text, /still has work/);
+});
+
+test("floors from before there were kinds get a fitting one, once", async (t) => {
+  const { projects, store, post, deps, dir } = await startApp(t, simple());
+  const path = project(join(projects, "old"), { "index.html": "<h1>Notes</h1>", "app.js": "1;\n", "ok.test.js": "require('node:test')('ok', () => {});\n" });
+  await post("floors", { mode: "existing", path, kind: "software", check: "command", testCommand: "node --test" });
+  store.meta("kinds.guessed", null);
+  const again = async () => { const app = new App(deps, "k", dir); await app.start(0); await app.close(); };
+  await again();
+  assert.equal(store.floor(1).kind, "webapp");
+  store.updateFloor(1, { kind: "software" });
+  await again();
+  assert.equal(store.floor(1).kind, "software", "the owner's choice stays");
 });
