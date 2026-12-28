@@ -76,7 +76,7 @@ export class App {
   }
 
   private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    res.setHeader("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; frame-ancestors 'none'");
+    res.setHeader("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; frame-src http://127.0.0.1:*; frame-ancestors 'none'");
     res.setHeader("x-content-type-options", "nosniff");
     res.setHeader("referrer-policy", "no-referrer");
     // Only this computer's own address, so another website cannot reach the app through DNS tricks.
