@@ -1,5 +1,5 @@
 import "pixi.js/unsafe-eval";
-import { Container, Sprite, WebGLRenderer } from "pixi.js";
+import { autoDetectRenderer, Container, Sprite, type Renderer } from "pixi.js";
 import type { AgentState } from "../../../server/core/types.ts";
 import type { Progress } from "../../../server/game/types.ts";
 import { onLooks } from "../game/looks.ts";
@@ -36,11 +36,19 @@ const sprite = (t: Thing, x: number, y: number, z = y): Sprite => {
   return s;
 };
 
+/**
+ * Chrome turns WebGL off on some computers, for example with hardware
+ * acceleration disabled. The floor is light enough to draw without it.
+ */
+async function makeRenderer(options: { background: string; antialias: boolean; width: number; height: number }): Promise<Renderer> {
+  try { return await autoDetectRenderer({ ...options, preference: ["webgl", "canvas"] }); }
+  catch (err) { console.warn("Drawing the floor without WebGL", err); return autoDetectRenderer({ ...options, preference: ["canvas"] }); }
+}
+
 /** `place` is told where each person stands, in hundredths of the picture. */
 export async function createScene(host: HTMLElement, kind: keyof typeof layouts, place: (name: string, x: number, y: number) => void): Promise<FloorScene> {
   const layout = layouts[kind], { w: W, h: H } = layout, room = layout.rooms.find((r) => r.id === "open")!, hall = layout.rooms.find((r) => r.id === "meeting")!;
-  const renderer = new WebGLRenderer();
-  await renderer.init({ background: "#40305c", antialias: false, width: W, height: H });
+  const renderer = await makeRenderer({ background: "#40305c", antialias: false, width: W, height: H });
   const canvas = renderer.canvas as HTMLCanvasElement;
   host.appendChild(canvas);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
