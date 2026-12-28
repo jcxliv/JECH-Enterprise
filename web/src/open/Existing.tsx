@@ -18,10 +18,14 @@ export function settled(f: Found, look: Look | null) {
 /** Above this the server does not set up a history, because it is surely not one project. */
 const tooBig = ({ git, first }: Look) => git !== "ready" && !!first && (first.files > 5000 || first.megabytes > 500);
 const usable = (look: Look) => look.exists && !look.broad && !look.floors.some((o) => o.open) && !tooBig(look);
-/** Whether everything the server needs to know is there. */
-export function complete(f: Found, look: Look | null): boolean {
+/** What the owner still has to do before this folder can be opened, or nothing. */
+export function lacking(f: Found, look: Look | null): string {
   const x = settled(f, look);
-  return !!look && usable(look) && !!x.kind && (look.git === "ready" || x.initGit) && (x.check !== "command" || kindOf(x.kind).checks === "sources" || !!x.testCommand.trim());
+  if (!f.path) return "Choose the project's folder first.";
+  if (!look || !usable(look)) return "Choose another folder first.";
+  if (look.git !== "ready" && !x.initGit) return "Agree to keep a history of the folder, and the floor can open.";
+  if (!x.kind) return "Say what it is, and the floor can open.";
+  return x.check === "command" && kindOf(x.kind).checks !== "sources" && !x.testCommand.trim() ? "Enter the test command, or choose another way to check." : "";
 }
 
 /** Choosing a folder, and everything worth knowing about the one that was chosen. */

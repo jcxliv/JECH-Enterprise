@@ -295,7 +295,7 @@ async function seed() {
   const seen = await overnightPictures(stars, store.missionGoals(mission).at(-1)!.id);
   store.addApproval({ floor_id: stars.id, goal_id: store.missionGoals(mission).at(-1)!.id, kind: "merge", actor: stars.crew.manager, payload: { mission: true, report, finished: true, advice: [], milestones: store.missionGoals(mission).map((g) => g.text), stat: git(stars.repo, "diff", "--stat", `main...${stars.work_branch}`).toString(), pictures: seen, checked: "tests", skipped: ["Show the moon's phase"], refused: 1, testChanges: "" } });
   overnight(pumps, { text: "Which heat pump fits our house from 1970, and what does it cost?", finish: "One report answers it in plain words, with a source for every claim.", mode: "milestone", report: `The finish condition is met, and ${pumps.crew.reviewer} checked it.`, hours: 5, waited: 0 }, [
-    { goal: "Compare the kinds of heat pumps for an old house", tasks: [{ title: "Which kinds there are", worker: tilda, summary: "Two kinds fit. The report says when each one makes sense.", at: 6.5, files: { "reports/heat-pumps-for-an-old-house.md": heatReport } }, { title: "What to do before buying one", worker: gus, summary: "A short list of what to check first.", at: 5.4, files: { "reports/before-you-buy.md": buyReport } }] },
+    { goal: "Compare the kinds of heat pumps for an old house", tasks: [{ title: "Which kinds there are", worker: tilda, summary: "Two kinds fit. The report says when each one makes sense.", at: 6.1, files: { "reports/heat-pumps-for-an-old-house.md": heatReport } }, { title: "What to do before buying one", worker: gus, summary: "A short list of what to check first.", at: 5.4, files: { "reports/before-you-buy.md": buyReport } }] },
   ], true);
 
   writeLog();

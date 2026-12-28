@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { post, type LobbyState, type Mode, type Offer } from "../api.ts";
 import { KindTag } from "../building/kind.tsx";
 import { paperOf } from "../floor/rooms.ts";
-import { Icon } from "../game/Art.tsx";
+import { Emblem, Icon } from "../game/Art.tsx";
 import { Bedtime, moment, StartField, timeProblem, toField } from "../mission/Tonight.tsx";
 import { AsksField, chosen, Hires, type Picked } from "../open/fields.tsx";
 import { at } from "../place.ts";
@@ -13,23 +13,28 @@ import { OpenCard } from "./OpenCard.tsx";
 
 /** What a card tells the message it belongs to, so one button can say yes to all of them. */
 export interface Ready { /** Says yes with what is on the card now. False if that did not work. */ yes: () => Promise<boolean>; /** Works while the owner sleeps. */ night: { autopilot: boolean; later: boolean } | null }
-export interface CardProps { s: LobbyState; o: Offer; /** Sends an answer. True if it arrived. */ answer: (body: object) => Promise<boolean>; /** Says on the card what is still missing. */ missing: (text: string) => Promise<boolean>;
+export interface CardProps { s: LobbyState; o: Offer; /** Sends an answer. True if it arrived. */ answer: (body: object) => Promise<boolean>; /** Answers yes. With something still missing it says so on the card instead. */ agree: (lacks: string, body: object) => Promise<boolean>; /** The owner said yes to a card that lacks something. */ asked: boolean;
   busy: boolean; problem: ReactNode; tell: (r: Ready) => void; /** With more cards, the bedtime list is shown once for all of them. */ alone: boolean; /** Free names that earlier cards already use. */ skip: number }
 
+let answeredAt = 0;
 /** Something Valerie suggests. The owner can change it, and nothing happens before they agree. */
 function Suggestion({ s, deskId, o, tell, alone, skip }: Pick<CardProps, "s" | "o" | "alone" | "skip"> & { deskId: number; tell: (id: number, r: Ready | null) => void }) {
-  const { busy, run, problem } = useAction(), open = o.status === "open";
+  const { busy, run, problem } = useAction(), [asked, setAsked] = useState(false), open = o.status === "open";
   useEffect(() => { if (!open) tell(o.id, null); }, [open]);
-  const answer = (body: object) => run(async () => { const r = await post(`desk/${deskId}/offers/${o.id}`, body); if (r.note && r.floor) leave(`note:${r.floor}`, r.note); });
-  const missing = (text: string) => run(() => Promise.reject(new Error(text)));
-  const card: CardProps = { s, o, answer, missing, busy, problem, alone, skip, tell: (r) => tell(o.id, r) };
+  const answer = (body: object) => run(async () => { answeredAt = Date.now(); const r = await post(`desk/${deskId}/offers/${o.id}`, body); if (r.note && r.floor) leave(`note:${r.floor}`, r.note); answeredAt = Date.now(); });
+  const agree = async (lacks: string, body: object) => { setAsked(!!lacks); return !lacks && await answer({ ok: true, ...body }); };
+  const card: CardProps = { s, o, answer, agree, asked, busy, problem, alone, skip, tell: (r) => tell(o.id, r) };
   return !open ? <Answered s={s} o={o} /> : o.action === "work" ? <WorkCard {...card} /> : o.action === "open" ? <OpenCard {...card} /> : <MoveCard {...card} />;
 }
 
 export const No = ({ busy, answer, children = "No, thanks" }: Pick<CardProps, "busy" | "answer"> & { children?: string }) => <button type="button" disabled={busy} onClick={() => answer({ ok: false })}>{children}</button>;
+export const Lacks = ({ text }: { text: string }) => <p className="error" role="alert">{text}</p>;
 export const paper = (floorId: number) => ({ ["--paper" as string]: paperOf(floorId || 6).wall });
 
 function Answered({ s, o }: { s: LobbyState; o: Offer }) {
+  const ref = useRef<HTMLElement>(null);
+  // The button that was pressed went away with its card, so the keyboard goes on from the answer.
+  useEffect(() => { if (Date.now() - answeredAt < 3000 && document.activeElement === document.body) ref.current?.focus({ preventScroll: true }); }, []);
   const f = s.building.find((x) => x.id === o.floorId), name = f?.name ?? o.floor, line = f?.queue ?? 0, planned = (o.work?.start_at ?? 0) > Date.now() ? o.work!.start_at! : 0;
   const what = o.action === "work" ? firstLine(o.work!.text, 90) : o.action === "open" ? `Open ${o.open!.name}` : o.action === "reopen" ? "Open it again" : "Close it";
   const said = {
@@ -39,22 +44,22 @@ function Answered({ s, o }: { s: LobbyState; o: Offer }) {
     closed: <><b>{name} is closed.</b> The project and its history are kept. You find it under Closed projects.</>,
   };
   return (
-    <article className={`lb-offer is-${o.status}`} style={paper(o.floorId)}>
+    <article ref={ref} tabIndex={-1} className={`lb-offer is-${o.status}`} style={paper(o.floorId)}>
       <header><span className="on">{name}</span><strong>{what}</strong></header>
       {o.status === "declined" ? <p>You said no to this.</p>
-        : <p role="status"><Icon kind={o.result === "queued" ? "turn" : "done"} color={o.result === "queued" ? "#ffcb5c" : "#7fe0a8"} /> <span>{o.result ? said[o.result] : <>You gave this to {name}.</>} {f && <a href={at(f.id).home}>Go to {f.name}</a>}</span></p>}
+        : <p role="status">{planned ? <Emblem id="moon" zoom={1.5} /> : <Icon kind={o.result === "queued" ? "turn" : "done"} color={o.result === "queued" ? "#ffcb5c" : "#7fe0a8"} />} <span>{o.result ? said[o.result] : <>You gave this to {name}.</>} {f && <a href={at(f.id).home}>Go to {f.name}</a>}</span></p>}
     </article>
   );
 }
 
 /** Work for a floor that is open. */
-function WorkCard({ s, o, answer, missing, busy, problem, tell, alone, skip }: CardProps) {
+function WorkCard({ s, o, answer, agree, asked, busy, problem, tell, alone, skip }: CardProps) {
   const work = o.work!, f = s.building.find((x) => x.id === o.floorId), mission = work.kind === "mission";
   const [d, set] = useForm(`offer:${o.id}`, { text: work.text, finish: work.finish, mode: work.mode, at: work.start_at && work.start_at > Date.now() ? toField(work.start_at) : null, names: {}, without: [] } as Picked & { text: string; finish: string; mode: Mode; at: string | null });
   const later = mission && d.at !== null, wrong = later ? timeProblem(d.at) : "", busyFloor = !!f && (f.state !== "free" || f.queue > 0) && !f.problem, autopilot = d.mode === "autopilot";
   const lacks = !f ? `${o.floor} is closed. Open it again to use this suggestion.` : !d.text.trim() ? "Say what the team should do." : mission && !d.finish.trim() ? "Say when it is finished." : wrong;
   // A time in the past means right away, also where a later one was suggested.
-  const yes = () => lacks ? missing(lacks) : answer({ ok: true, text: d.text, mode: d.mode, ...(mission ? { finish: d.finish, startAt: later ? moment(d.at) : Date.now() } : {}), hires: chosen(s, o.hires, d, skip) });
+  const yes = () => agree(lacks, { text: d.text, mode: d.mode, ...(mission ? { finish: d.finish, startAt: later ? moment(d.at) : Date.now() } : {}), hires: chosen(s, o.hires, d, skip) });
   const night = mission && (autopilot || later) ? { autopilot, later } : null;
   useEffect(() => tell({ yes, night }));
   const { max_hours, max_tasks, max_contractors } = work;
@@ -71,7 +76,7 @@ function WorkCard({ s, o, answer, missing, busy, problem, tell, alone, skip }: C
       {alone && night && <Bedtime {...night} />}
       {!f && <p className="warn">{o.floor} is closed. Open it again to use this suggestion.</p>}
       {busyFloor && !later && <p className="lb-later"><Icon kind="turn" color="#7a5a12" /> {f.name} is busy, so this will wait in line and start by itself.</p>}
-      {problem}
+      {asked && f && lacks ? <Lacks text={lacks} /> : problem}
       <div className="buttons"><button type="button" className="main" disabled={busy || !!lacks} onClick={yes}>{busy ? "One moment…" : later && !wrong ? `Plan it for ${atTime(moment(d.at)!).replace(/^at /, "")}` : busyFloor ? `Add to ${o.floor}'s line` : `Give it to ${o.floor}`}</button><No busy={busy} answer={answer} /></div>
     </article>
   );
@@ -117,7 +122,7 @@ export function Suggestions({ s, deskId, offers }: { s: LobbyState; deskId: numb
         {nights.length > 0 && <Bedtime autopilot={nights.every((n) => n.autopilot)} later={nights.some((n) => n.later)} />}
         <button type="button" className="main" disabled={state === "busy"} onClick={yes}>{state === "busy" ? "One moment…" : all}</button><small>As they are on the cards now, with everything you changed.</small>
       </div>}
-      {state === "partly" && open.length > 0 && <p className="lb-later is-partly" role="status"><Icon kind="waiting" color="#ffcb5c" /> {open.length === 1 ? "One card needs" : `${open.length} cards need`} another look. It says why.</p>}
+      {state === "partly" && open.length > 0 && <p className="lb-later is-partly" role="status"><Icon kind="waiting" color="#b5480f" /> {open.length === 1 ? "One card needs" : `${open.length} cards need`} another look. It says why.</p>}
     </>
   );
 }

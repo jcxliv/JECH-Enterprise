@@ -4,6 +4,7 @@ import { Emblem, Icon } from "../game/Art.tsx";
 import { jobsOf } from "../building/kind.tsx";
 import { settingsAt } from "../place.ts";
 import { visit } from "../project/ProjectRoom.tsx";
+import { TEXTS } from "../project/Read.tsx";
 import { atTime, count, firstLine } from "../project/words.ts";
 import { valueOf } from "../settings/value.ts";
 import { crewOf, link } from "../team/who.ts";
@@ -101,7 +102,7 @@ function NewWork({ s, busy: later, close }: { s: OpenState; busy: boolean; close
   const last = s.lastMission && s.lastMission.ended_at && (!s.goal || s.goal.mission_id === s.lastMission.id) ? s.lastMission : null;
   // Advice from the very end of a mission has no merge card to appear on.
   const final = last && last.mode !== "autopilot" ? s.advice.filter((a) => a.mission_id === last.id && a.trigger === "finish" && a.status === "done") : [];
-  const see = (change?: number) => <a href={link(s).project} onClick={() => visit(id, { view: "changes", change })}>See what changed</a>;
+  const texts = TEXTS[s.floor.kind], see = (change?: number) => <a href={link(s).project} onClick={() => visit(id, texts ? { view: "read" } : { view: "changes", change })}>{texts?.read ?? "See what changed"}</a>;
   return (
     <form className={later ? "mi-form" : "goal new"} onSubmit={submit}>
       {told && <p className="mi-added" role="status"><Emblem id="moon" /> {told}</p>}

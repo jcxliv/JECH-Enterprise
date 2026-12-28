@@ -23,8 +23,8 @@ export function KindField({ group, kind, note, set, label }: { group: Kind["grou
           {kinds.filter((x) => x.group === group).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
       </label>
-      {k && <p className="op-kind"><Emblem id={k.id} zoom={3} /><span>{k.about}{k.examples && <> <em>{k.examples}.</em></>}<small>How work is checked: {k.how[0]!.toLowerCase()}{k.how.slice(1)}.</small></span></p>}
-      {kind === "other" && <label>Describe it in a few words<input maxLength={500} value={note} onChange={(e) => set({ note: e.target.value })} placeholder="A schedule for our football club" /></label>}
+      {k && <p className="op-kind"><Emblem id={k.id} zoom={3} /><span>{k.id === "other" ? "Anything that is not in the list." : k.about}{k.examples && <> <em>{k.examples}.</em></>}<small>How work is checked: {k.how[0]!.toLowerCase()}{k.how.slice(1)}.</small></span></p>}
+      {kind === "other" && <label>In a few words, what is it?<input maxLength={500} value={note} onChange={(e) => set({ note: e.target.value })} placeholder="A schedule for our football club" /></label>}
     </div>
   );
 }

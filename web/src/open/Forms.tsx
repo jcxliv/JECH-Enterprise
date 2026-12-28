@@ -4,7 +4,7 @@ import { kindOf, projectsOf } from "../building/kind.tsx";
 import { at, go } from "../place.ts";
 import { useAction } from "../ui/useAction.tsx";
 import { forget, leave, useForm } from "../ui/useDraft.ts";
-import { Commands, complete, ExistingFields, settled, type Found } from "./Existing.tsx";
+import { Commands, ExistingFields, lacking, settled, type Found } from "./Existing.tsx";
 import { AsksField, chosen, Hires, jobsFor, KindField, ModelField, usualMode, type Picked } from "./fields.tsx";
 import { NewPlace, useLook, type Parent } from "./Folders.tsx";
 
@@ -58,7 +58,7 @@ export function NewProject({ s, close }: { s: LobbyState; close: () => void }) {
 
 export function ExistingProject({ s, close, department }: { s: LobbyState; close: () => void; department: (of: number) => void }) {
   const { f, set, send, busy, problem } = useOpening(s, "existing", { ...common, found: {} as Found });
-  const { look, error } = useLook(f.found.path ?? ""), x = settled(f.found, look);
+  const { look, error } = useLook(f.found.path ?? ""), x = settled(f.found, look), lacks = lacking(f.found, look);
   // A name belongs to its folder.
   const change = (c: Found) => set({ ...(c.path ? { name: undefined } : {}), found: { ...f.found, ...c } });
   return (
@@ -66,8 +66,8 @@ export function ExistingProject({ s, close, department }: { s: LobbyState; close
       <ExistingFields id="open" f={f.found} set={change} look={look} error={error} department={department}>{look && <>
         <label>Floor name<input required maxLength={40} value={f.name ?? look.name.slice(0, 40)} onChange={(e) => set({ name: e.target.value })} autoComplete="off" /></label>
         <Extras s={s} f={f} set={set} kind={x.kind}><Commands f={f.found} look={look} set={change} /></Extras>
-        {look.git !== "ready" && !x.initGit && <p className="warn">Agree to the history above, and the floor can open.</p>}
-        <Send busy={busy} off={!complete(f.found, look)} label="Open the floor" close={close} problem={problem} />
+        {lacks && <p className="warn">{lacks}</p>}
+        <Send busy={busy} off={!!lacks} label="Open the floor" close={close} problem={problem} />
       </>}</ExistingFields>
     </form>
   );
