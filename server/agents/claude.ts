@@ -54,7 +54,8 @@ export function claudeEnv(o: AgentStart, base: NodeJS.ProcessEnv = process.env):
   }
   if (base.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = base.CLAUDE_CONFIG_DIR;
   // A person may take hours to answer an approval.
-  env.MCP_TOOL_TIMEOUT = String(24 * 60 * 60 * 1000);
+  // The owner may take hours to answer a question.
+  env.MCP_TOOL_TIMEOUT = env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = String(24 * 60 * 60 * 1000);
   if (o.platform) env.JECH_AGENT_TOKEN = o.platform.token;
   return env;
 }

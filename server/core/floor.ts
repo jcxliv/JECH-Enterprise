@@ -112,6 +112,8 @@ export class Floor {
   private readonly side = new Set<Promise<unknown>>();
   private readonly remaining = new Map<number, string>();
   private readonly extended = new Map<number, number>();
+  /** Tasks whose builder found that nothing had to change. */
+  private readonly unchanged = new Set<number>();
   private growing = 0;
   private starting = false;
   private closing = false;
@@ -401,7 +403,7 @@ export class Floor {
     return [
       { name: "approve", description: "Used by the platform to decide permission requests.",
         inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" } }, required: ["tool_name"] },
-        run: (i, c) => c.floor ? c.floor.permission(c, i.tool_name, i.input ?? {}) : { behavior: "deny", message: "That is not available here." } },
+        run: (i, c, gone) => c.floor ? c.floor.permission(c, i.tool_name, i.input ?? {}, gone) : { behavior: "deny", message: "That is not available here." } },
       { name: "propose_plan", description: "Send the owner a plan to approve.", allowed: (c) => c.role === "manager" && c.goalId !== null,
         inputSchema: object({ summary: text("One or two sentences on the approach"),
           staffing: text("One or two plain sentences to the owner on who does the work and why, including why you did or did not bring someone in"), tasks: { type: "array", items: taskShape },
@@ -411,18 +413,19 @@ export class Floor {
         inputSchema: object({ evidence: text("How each part of the finish condition is met, with files and tests") }),
         run: (i, c) => { if (c.floor.store.goal(c.goalId!).status !== "planning") throw new Error("the current milestone is not over yet"); c.outcome.finished = String(i.evidence ?? "").trim() || "No evidence given."; return "Received. The platform will check it. End your turn."; } },
       { name: "ask_owner", description: "Ask the owner a question and wait for the answer.", allowed: (c) => (c.role === "manager" || c.role === "builder") && c.goalId !== null && c.floor.number("ask.owner") > 0,
-        inputSchema: object({ question: text("One clear question") }), run: (i, c) => c.floor.askOwner(c, String(i.question ?? "")) },
+        inputSchema: object({ question: text("One clear question") }), run: (i, c, gone) => c.floor.askOwner(c, String(i.question ?? ""), gone) },
       { name: "ask_manager", description: "Ask the floor manager a question about your task.", allowed: (c) => c.role === "builder" && c.floor.number("ask.manager") > 0,
         inputSchema: object({ question: text("One clear question") }), run: (i, c) => c.floor.askManager(c, String(i.question ?? "")) },
       { name: "install_packages", description: "Get packages from the internet for your task. The platform downloads them into your folder. Use it only when the task really needs one.", allowed: (c) => c.role === "builder" && c.floor.hasShell,
         inputSchema: object({ packages: { type: "array", items: { type: "string" }, description: "Names, with a version if it matters, e.g. jsdom@26" }, dev: { type: "boolean", description: "True if only tests or tools need it" }, why: text("One sentence to the owner on why the task needs it") }, ["dev"]),
-        run: (i, c) => c.floor.installPackages(c, i) },
+        run: (i, c, gone) => c.floor.installPackages(c, i, gone) },
       { name: "see_page", description: "Take pictures of the page as it looks now, on a desktop and a phone. You get files to open with Read.", allowed: (c) => c.role === "builder" && c.floor.canSee,
         inputSchema: object({ page: text("Which page, e.g. about.html. Leave out for the front page") }, ["page"]), run: (i, c) => c.floor.seePage(c, String(i.page ?? "").trim()) },
       { name: "report_done", description: "Say your task is complete so it can be tested and reviewed.", allowed: (c) => c.role === "builder",
         inputSchema: object({ summary: text("What changed and what the next builder should know"), learned: text("One lasting fact about this project worth remembering, if there is one"),
-          remaining: text("Work outside your task that the goal still needs, if you found any") }, ["learned", "remaining"]),
-        run: (i, c) => { c.outcome.learned = String(i.learned ?? "").trim(); c.outcome.remaining = String(i.remaining ?? "").trim(); c.outcome.reported = String(i.summary ?? "").trim() || "No summary given."; return "Received. The platform will now test it. End your turn."; } },
+          remaining: text("Work outside your task that the goal still needs, if you found any"),
+          nothing_to_change: { type: "boolean", description: "True if you looked and nothing had to change. Say in the summary what you checked" } }, ["learned", "remaining", "nothing_to_change"]),
+        run: (i, c) => { if (i.nothing_to_change === true) c.floor.unchanged.add(c.taskId!); else c.floor.unchanged.delete(c.taskId!); c.outcome.learned = String(i.learned ?? "").trim(); c.outcome.remaining = String(i.remaining ?? "").trim(); c.outcome.reported = String(i.summary ?? "").trim() || "No summary given."; return "Received. The platform will now test it. End your turn."; } },
       { name: "ask_adviser", description: "Ask an adviser for an opinion on the project or your plan, and wait for it.", allowed: (c) => c.role === "manager" && c.goalId !== null && c.floor.number("ask.advisers") > 0 && c.floor.advisers().length > 0,
         inputSchema: object({ name: text("The adviser's name"), question: text("What you want to know") }), run: (i, c) => c.floor.managerAsksAdviser(c, String(i.name ?? ""), String(i.question ?? "")) },
       { name: "get_help", description: "Give a task that keeps failing to someone else.", allowed: (c) => c.role === "manager" && c.goalId !== null && c.floor.extra === "help",
@@ -453,7 +456,7 @@ export class Floor {
     ];
   }
 
-  private async permission(c: Caller, tool: string, input: any): Promise<unknown> {
+  private async permission(c: Caller, tool: string, input: any, gone: AbortSignal): Promise<unknown> {
     const decision = decide(c.role, c.folder, tool, input, this.row.checks === "sources");
     if (decision === "allow") return { behavior: "allow", updatedInput: input };
     if (decision !== "ask") return { behavior: "deny", message: decision.deny };
@@ -467,11 +470,11 @@ export class Floor {
       this.log("Platform", "refused", `${c.name} wanted to use ${tool}: ${String(input?.command ?? JSON.stringify(input)).slice(0, 500)}`, c.taskId);
       return { behavior: "deny", message: "The owner does not allow this here. Do it another way inside your folder." };
     }
-    const a = await this.ask(c, "command", { tool, input });
+    const a = await this.ask(c, "command", { tool, input }, gone);
     return a.ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: a.text || "The owner refused this. Find another way." };
   }
 
-  private async installPackages(c: Caller, input: any): Promise<string> {
+  private async installPackages(c: Caller, input: any, gone: AbortSignal): Promise<string> {
     const install = installFor(c.folder, input.packages, input.dev === true), why = String(input.why ?? "").trim().slice(0, 500);
     if (alreadyListed(c.folder, install.names)) return "These are installed already.";
     const policy = this.choice("packages.policy"), away = this.store.goal(c.goalId!).mode === "autopilot";
@@ -480,7 +483,7 @@ export class Floor {
       return "Not allowed here. Do the task without new packages, or leave that part out and say so in your summary.";
     }
     if (policy === "ask") {
-      const a = await this.ask(c, "command", { tool: "Bash", input: { command: install.command }, packages: install.names, why });
+      const a = await this.ask(c, "command", { tool: "Bash", input: { command: install.command }, packages: install.names, why }, gone);
       if (!a.ok) return `The owner said no.${a.text ? ` ${a.text}` : ""} Do the task without it.`;
     }
     const r = await c.away(() => this.command(install.command, c.folder, true));
@@ -771,14 +774,14 @@ export class Floor {
     if (n > most) throw new Error(`You have used all ${most} questions to the ${to}. Use your best judgment.`);
     this.questions.set(key, n);
   }
-  private async askOwner(c: Caller, question: string): Promise<string> {
+  private async askOwner(c: Caller, question: string, gone: AbortSignal): Promise<string> {
     const goal = this.store.goal(c.goalId!);
     if (goal.mode === "autopilot") {
       if (c.role === "builder") return this.askManager(c, question);
       if (this.store.missionGoals(goal.mission_id!).length > 1 || goal.status !== "planning") return "The owner is away. Choose the simplest option that fits the mission and say what you chose in your summary.";
     }
     this.countQuestion(c, "owner");
-    const a = await this.ask(c, "question", { question }, goal.mode === "autopilot" ? this.deps.firstQuestionMs ?? FIRST_QUESTION_MS : undefined);
+    const a = await this.ask(c, "question", { question }, gone, goal.mode === "autopilot" ? this.deps.firstQuestionMs ?? FIRST_QUESTION_MS : undefined);
     return a.text || (a.ok ? "Yes." : "The owner has no answer. Use your best judgment.");
   }
   private async askManager(c: Caller, question: string): Promise<string> {
@@ -791,24 +794,28 @@ export class Floor {
   }
 
   /** Put something in front of the owner and wait. */
-  private async ask(c: Caller, kind: "command" | "question", payload: unknown, waitMs?: number): Promise<{ ok: boolean; text: string }> {
+  private async ask(c: Caller, kind: "command" | "question", payload: unknown, gone: AbortSignal, waitMs?: number): Promise<{ ok: boolean; text: string }> {
     const id = this.store.addApproval({ floor_id: this.id, goal_id: c.goalId, task_id: c.taskId, kind, actor: c.name, payload });
     const before = { activity: "thinking" as Activity, detail: "", ...this.agent(c.name) };
     this.show(c.name, "waiting", "Needs you");
-    try { return await c.away(() => this.reply(id, waitMs)); }
+    try { return await c.away(() => this.reply(id, waitMs, gone)); }
     finally { this.show(c.name, before.activity, before.detail); }
   }
-  private reply(id: number, waitMs?: number): Promise<{ ok: boolean; text: string }> {
+  private reply(id: number, waitMs?: number, gone?: AbortSignal): Promise<{ ok: boolean; text: string }> {
     return new Promise((resolve, reject) => {
       const signal = this.abort.signal;
-      const end = () => { clearTimeout(timer); signal.removeEventListener("abort", stop); this.answers.delete(id); };
+      const end = () => { clearTimeout(timer); signal.removeEventListener("abort", stop); gone?.removeEventListener("abort", nobody); this.answers.delete(id); };
       const stop = () => { end(); reject(new Stopped()); };
+      // Whoever asked has moved on, so the owner should not be asked any more.
+      const nobody = () => { end(); if (!signal.aborted && !this.closing) this.store.closeApproval(id, "expired"); resolve({ ok: false, text: "" }); };
       const timer = waitMs === undefined ? undefined : setTimeout(() => {
         end();
         this.store.closeApproval(id, "expired");
         resolve({ ok: false, text: "The owner did not reply in time. Choose the simplest option and say what you chose in your summary." });
       }, waitMs);
       signal.addEventListener("abort", stop, { once: true });
+      if (gone?.aborted) return nobody();
+      gone?.addEventListener("abort", nobody, { once: true });
       this.answers.set(id, (a) => { end(); resolve(a); });
     });
   }
@@ -1094,9 +1101,10 @@ export class Floor {
     const commit = await this.repo.commitAll(folder, `${get().title}\n\n${get().summary}`);
     if (commit.unresolved.length) return `These files still have merge conflict markers: ${commit.unresolved.join(", ")}`;
     const diff = await this.repo.taskDiff(this.branch(get()));
-    if (!diff.trim()) return "Nothing was changed. If the task truly needs no change, use ask_owner to say so.";
+    const same = !diff.trim();
+    if (same && !this.unchanged.has(id)) return "Nothing was changed. If you looked and nothing has to change, call report_done again with nothing_to_change set to true, and say in the summary what you checked.";
 
-    const failure = await this.test(id, name, folder);
+    const failure = same ? null : await this.test(id, name, folder);
     if (failure) return failure;
 
     this.store.moveTask(id, "reviewing");
@@ -1114,6 +1122,7 @@ export class Floor {
     }
 
     this.store.moveTask(id, "merging");
+    if (same) return null;
     const merge = this.mergeLine.then(() => this.combine(id, name, folder));
     this.mergeLine = merge.catch(() => {});
     return merge;
@@ -1319,10 +1328,16 @@ export class Floor {
       return this.schedule();
     }
     if (!done) return this.stopGoal();
+    const { stat } = await this.repo.goalDiff();
+    if (!stat.trim()) {
+      this.store.updateGoal(goalId, { status: "complete", merge_sha: "" });
+      this.log(this.crew.manager, "complete", `Nothing had to change, so there is nothing to merge. ${tasks.filter((t) => t.status === "done").map((t) => t.summary).join(" ")}`);
+      await this.clean(goalId);
+      return this.schedule();
+    }
     const pictures = await this.beforeAndAfter(goalId);
     if (this.store.goal(goalId).status !== "running") return;
     this.store.updateGoal(goalId, { status: "awaiting_merge" });
-    const { stat } = await this.repo.goalDiff();
     this.store.addApproval({ floor_id: this.id, goal_id: goalId, kind: "merge", actor: this.crew.manager, payload: {
       stat, pictures, checked: this.row.test_command ? "tests" : this.row.checks === "tests" ? "review" : this.row.checks, advice: this.adviceFor((a) => a.goal_id === goalId, tasks), skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
       testChanges: [...new Set(tasks.map((t) => t.test_changes).filter(Boolean).flatMap((c) => c.split(", ")))].join(", "),
@@ -1469,11 +1484,12 @@ export class Floor {
     const banked = goals.filter((g) => g.status === "banked");
     const tasks = goals.flatMap((g) => this.store.tasks(g.id));
     this.log(this.crew.manager, "mission report", report);
-    if (!banked.length) {
+    const stat = banked.length ? (await this.repo.goalDiff()).stat : "";
+    if (!stat.trim()) {
       this.store.updateMission(id, { status: finished ? "complete" : "stopped", report, ended_at: Date.now() });
       return;
     }
-    const { stat } = await this.repo.goalDiff(), pictures = look ? await this.beforeAndAfter(banked.at(-1)!.id) : [];
+    const pictures = look ? await this.beforeAndAfter(banked.at(-1)!.id) : [];
     if (!["running", "wrapping"].includes(this.store.mission(id).status)) return;
     this.store.updateMission(id, { status: "awaiting_merge", report });
     this.store.addApproval({ floor_id: this.id, goal_id: banked.at(-1)!.id, kind: "merge", actor: this.crew.manager, payload: {

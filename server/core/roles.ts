@@ -164,7 +164,7 @@ export function reviewPrompt(task: TaskRow, diff: string, testChanges: TestChang
   const limit = 60_000;
   const shown = diff.length > limit ? `${diff.slice(0, limit)}\n[cut: read the files for the rest]` : diff;
   const flagged = testChanges.length ? `\n\nExisting test files were changed. Make sure nothing was weakened, skipped or removed:\n${testChanges.map((t) => `- ${t.file} (${t.change})`).join("\n")}` : "";
-  return `Task: ${task.title}\n${task.description}\n\nDone when: ${task.done_when}\n\nBuilder's summary: ${task.summary}\n${checked}${flagged}${pictureText(pictures)}${advice.map((a) => `\n\n${a.name}, ${a.title}, looked at this change. Weigh it, but the decision is yours:\n${adviceText(a.advice)}`).join("")}\n\nThe change:\n${shown}`;
+  return `Task: ${task.title}\n${task.description}\n\nDone when: ${task.done_when}\n\nBuilder's summary: ${task.summary}\n${checked}${flagged}${pictureText(pictures)}${advice.map((a) => `\n\n${a.name}, ${a.title}, looked at this change. Weigh it, but the decision is yours:\n${adviceText(a.advice)}`).join("")}\n\n${diff.trim() ? `The change:\n${shown}` : "Nothing was changed: the builder says nothing had to change. Look for yourself whether that is right and \"done when\" is already met."}`;
 }
 
 // ---- Advisers and help ----

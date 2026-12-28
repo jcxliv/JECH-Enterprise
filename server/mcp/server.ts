@@ -11,17 +11,22 @@ export interface Tool<Ctx> {
   inputSchema: Record<string, unknown>;
   /** Hide the tool from agents that may not use it. */
   allowed?(ctx: Ctx): boolean;
-  run(input: any, ctx: Ctx): Promise<unknown> | unknown;
+  /** `gone` fires when the agent no longer waits for the answer. */
+  run(input: any, ctx: Ctx, gone: AbortSignal): Promise<unknown> | unknown;
 }
 
 const MAX_BODY = 5_000_000;
+/** Agents stop waiting after some minutes of silence, but an owner may take hours to answer. */
+const SIGN_OF_LIFE_MS = 20_000;
 
 export class PlatformMcp<Ctx> {
   private readonly agents = new Map<string, Ctx>();
   private http?: Server;
   private readonly tools: Tool<Ctx>[];
 
-  constructor(tools: Tool<Ctx>[]) { this.tools = tools; }
+  private readonly signOfLifeMs: number;
+
+  constructor(tools: Tool<Ctx>[], signOfLifeMs = SIGN_OF_LIFE_MS) { this.tools = tools; this.signOfLifeMs = signOfLifeMs; }
 
   register(ctx: Ctx): string {
     const token = randomBytes(24).toString("base64url");
@@ -53,8 +58,20 @@ export class PlatformMcp<Ctx> {
         }
         const message = JSON.parse(body);
         if (message.id === undefined) return reply(202);
-        reply(200, { jsonrpc: "2.0", id: message.id, ...(await this.handle(message, ctx)) });
+        const gone = new AbortController();
+        res.on("close", () => { if (!res.writableFinished) gone.abort(); });
+        const answer = async () => ({ jsonrpc: "2.0", id: message.id, ...(await this.handle(message, ctx, gone.signal)) });
+        if (message.method !== "tools/call" || !req.headers.accept?.includes("text/event-stream")) return reply(200, await answer());
+        const send = (m: unknown) => { if (!res.destroyed) res.write(`event: message\ndata: ${JSON.stringify(m)}\n\n`); };
+        const token = message.params?._meta?.progressToken;
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+        res.write(": working on it\n\n");
+        let beats = 0;
+        const beat = setInterval(() => { if (token === undefined) res.write(": still here\n\n"); else send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: ++beats } }); }, this.signOfLifeMs);
+        try { send(await answer()); } finally { clearInterval(beat); }
+        res.end();
       } catch (err) {
+        if (res.headersSent) return void res.end();
         reply(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: String(err) } });
       }
     });
@@ -69,7 +86,7 @@ export class PlatformMcp<Ctx> {
     await new Promise<void>((resolve) => (this.http ? this.http.close(() => resolve()) : resolve()));
   }
 
-  private async handle(m: any, ctx: Ctx): Promise<{ result: unknown } | { error: unknown }> {
+  private async handle(m: any, ctx: Ctx, gone: AbortSignal): Promise<{ result: unknown } | { error: unknown }> {
     switch (m.method) {
       case "initialize":
         return { result: {
@@ -85,7 +102,7 @@ export class PlatformMcp<Ctx> {
         const tool = this.tools.find((t) => t.name === m.params?.name && (t.allowed?.(ctx) ?? true));
         if (!tool) return { error: { code: -32602, message: `unknown tool ${m.params?.name}` } };
         try {
-          const out = await tool.run(m.params.arguments ?? {}, ctx);
+          const out = await tool.run(m.params.arguments ?? {}, ctx, gone);
           return { result: { content: [{ type: "text", text: typeof out === "string" ? out : JSON.stringify(out) }] } };
         } catch (err) {
           return { result: { isError: true, content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }] } };

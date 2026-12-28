@@ -7,6 +7,7 @@ import { Floor } from "../server/core/floor.ts";
 import { Office } from "../server/core/office.ts";
 import { runSandboxed } from "../server/core/sandbox.ts";
 import { Store } from "../server/core/store.ts";
+import { PlatformMcp } from "../server/mcp/server.ts";
 import { canTakePictures, isVisible, pagesOf, takePictures, type ShootOptions } from "../server/project/pictures.ts";
 import { project, setup, sh, simple, startApp, task, until, waitFor } from "./helpers.ts";
 
@@ -201,4 +202,47 @@ test("a real browser takes pictures without internet, and cannot be led to other
   const trick = await takePictures(repo, { ...o, pages: [], startCommand: `(while true; do for f in 0-desktop 0-phone; do ln -sfn ${join(dir, "secret.png")} /tmp/pictures/$f.png; done; done) & node -e 'require("http").createServer((q,s)=>s.end("x")).listen(process.env.PORT)'` });
   assert.ok(trick.pictures.every((p) => !p.png.includes("secret")));
   assert.ok(lstatSync(join(dir, "secret.png")).isFile());
+});
+
+// ---- Questions that take the owner a while, and checks that change nothing ----
+
+test("a waiting agent hears a sign of life, and its card goes away when it stops waiting", async (t) => {
+  const { store, floor, deps } = await setup(t, simple({ builder: async () => "hang" }));
+  const slow = new PlatformMcp<any>(Floor.tools(), 20);
+  await slow.listen();
+  t.after(() => slow.close());
+  await floor.startGoal("x");
+  await floor.answer((await waitFor(store, floor, "plan")).id, true, "");
+  await until("work to start", () => store.tasks(1)[0]!.status === "building");
+  const caller = { floor, role: "builder", name: "Robin", folder: deps.workRoot, taskId: store.tasks(1)[0]!.id, goalId: 1, waiting: false, outcome: {}, away: (work: any) => work() };
+  const token = slow.register(caller), call = (tool: string, args: object, signal?: AbortSignal) => fetch(slow.url, { method: "POST", signal, headers: { authorization: `Bearer ${token}`, accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: tool, arguments: args, _meta: { progressToken: "p" } } }) });
+  const answer = call("ask_owner", { question: "Blue or green?" }).then((r) => r.text());
+  const card = await waitFor(store, floor, "question");
+  await new Promise((r) => setTimeout(r, 90));
+  await floor.answer(card.id, true, "Green");
+  const text = await answer;
+  assert.ok(text.split('"notifications/progress"').length > 3, text);
+  assert.match(text, /"id":7[\s\S]*Green/);
+  const left = new AbortController(), second = call("ask_owner", { question: "And red?" }, left.signal).then((r) => r.text()).catch(() => "gone");
+  const stale = await waitFor(store, floor, "question");
+  left.abort();
+  assert.equal(await second, "gone");
+  await until("the card to go", () => store.approval(stale.id).status === "expired");
+  assert.equal(store.pending(1).length, 0);
+});
+
+test("a check that finds nothing to change is reviewed and done, and needs no merge", async (t) => {
+  let review = "", tries = 0;
+  const { store, floor } = await setup(t, simple({
+    builder: async (b) => { await b.call("report_done", { summary: "The Spanish reads well.", ...(++tries > 1 ? { nothing_to_change: true } : {}) }); },
+    reviewer: async (r) => { review = r.prompt; await r.call("review", { approved: true, notes: "Right." }); },
+  }));
+  await floor.startGoal("Check the Spanish");
+  await floor.answer((await waitFor(store, floor, "plan")).id, true, "");
+  await until("the goal to end", () => store.goal(1).status === "complete");
+  assert.equal(tries, 2);
+  assert.match(review, /Nothing was changed: the builder says[\s\S]*/);
+  assert.equal(store.tasks(1)[0]!.status, "done");
+  assert.equal(store.pending(1).length, 0);
+  assert.ok(store.events(1).some((e) => /nothing to merge\. The Spanish reads well/.test(e.text)));
 });

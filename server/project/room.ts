@@ -65,7 +65,7 @@ export class ProjectRoom {
   /** Merged goals, newest first, with where each one is in git. Goals merged together are one change. */
   private async merged(floor: Floor): Promise<{ change: Change; merge: Merge | null }[]> {
     const groups = new Map<string, { goals: GoalRow[]; merge: Merge | null }>();
-    for (const g of this.store.goals(floor.id).filter((g) => g.status === "complete")) {
+    for (const g of this.store.goals(floor.id).filter((g) => g.status === "complete" && g.merge_sha !== "")) {
       // Older history has short ids, none at all, or ids of commits that are gone.
       const merge = /^[0-9a-f]{7,64}$/.test(g.merge_sha ?? "") ? await this.history(floor).merge(g.merge_sha!) : null;
       const key = merge?.to ?? g.merge_sha ?? `goal ${g.id}`;
