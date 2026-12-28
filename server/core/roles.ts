@@ -29,7 +29,7 @@ function teamText(floor: FloorRow, { makers, advisers, contractors, scouts, atOn
 These are not reasons: an ordinary feature being big, new or fiddly.
 A contractor's brief says what a good result looks like for their part and which mistakes to watch for.`
     : "No contractors can be brought in for this work. If a part really needs one, say so in staffing.");
-  if (scouts > 0) all.push(`Investigators look into one question for you and report back, so you keep your focus. Call investigate when a question takes a lot of reading and only the answer matters: what causes a bug, where something happens in a large project, what a change would break, or which of two approaches fits. At most ${people(scouts, "time")}. Read it yourself when two or three files answer it.`);
+  if (scouts > 0) all.push(`Investigators look into one question for you and report back, so you keep your focus. Call investigate when a question takes a lot of reading and only the answer matters: what causes a bug, where something happens in a large project, what a change would break, or which of two approaches fits. When there are several separate unknowns, send one investigator for each in the same step, so they work side by side. At most ${people(scouts, "time")} for this goal. Read it yourself when a handful of files answers it: everything you read stays with you and slows every later answer.`);
   return all.join("\n");
 }
 

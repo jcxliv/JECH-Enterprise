@@ -140,7 +140,10 @@ export class Store {
 
   private all<T>(sql: string, ...args: any[]): T[] { return this.db.prepare(sql).all(...args) as T[]; }
   private one<T>(sql: string, ...args: any[]): T | undefined { return this.db.prepare(sql).get(...args) as T | undefined; }
-  private write(sql: string, ...args: any[]): number {
+  /** Goes up with every change except log lines, so work based on history can be reused until then. */
+  revision = 0;
+  private write(sql: string, ...args: any[]): number { this.revision++; return this.run(sql, ...args); }
+  private run(sql: string, ...args: any[]): number {
     const id = Number(this.db.prepare(sql).run(...args).lastInsertRowid);
     this.onChange();
     return id;
@@ -264,12 +267,14 @@ export class Store {
       for (const t of tasks) insert.run(goalId, t.key, t.title, t.description, t.done_when, JSON.stringify(t.depends_on), t.assign_to ?? null, JSON.stringify(t.check_with ?? []));
       this.db.exec("COMMIT");
     } catch (err) { this.db.exec("ROLLBACK"); throw err; }
+    this.revision++;
     this.onChange();
   }
   /** Tasks added while a goal is already running. They wait as proposed until approved. */
   addTasks(goalId: number, tasks: PlannedTask[]): void {
     const insert = this.db.prepare("INSERT INTO tasks (goal_id, key, title, description, done_when, status, deps, assignee, check_with) VALUES (?,?,?,?,?,'proposed',?,?,?)");
     for (const t of tasks) insert.run(goalId, t.key, t.title, t.description, t.done_when, JSON.stringify(t.depends_on), t.assign_to ?? null, JSON.stringify(t.check_with ?? []));
+    this.revision++;
     this.onChange();
   }
   /** Forget tasks the owner did not accept. */
@@ -351,7 +356,7 @@ export class Store {
 
   // Events
   log(floorId: number, actor: string, type: string, text: string, taskId: number | null = null): void {
-    this.write("INSERT INTO events (floor_id, task_id, ts, actor, type, text) VALUES (?,?,?,?,?,?)", floorId, taskId, Date.now(), actor, type, text.slice(0, 4000));
+    this.run("INSERT INTO events (floor_id, task_id, ts, actor, type, text) VALUES (?,?,?,?,?,?)", floorId, taskId, Date.now(), actor, type, text.slice(0, 4000));
   }
   countEvents(floorId: number, type: string, since: number): number {
     return this.one<{ n: number }>("SELECT count(*) AS n FROM events WHERE floor_id = ? AND type = ? AND ts >= ?", floorId, type, since)!.n;

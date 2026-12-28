@@ -50,6 +50,15 @@ export function levelFor(xp: number, step: number): Level {
   return { xp, level, from, to };
 }
 
+const memory = new WeakMap<Store, { revision: number; known: Map<unknown, unknown> }>();
+/** Several pages and floors need the same sums many times a second. Do them once per change. */
+function remember<T>(store: Store, key: unknown, work: () => T): T {
+  let m = memory.get(store);
+  if (m?.revision !== store.revision) memory.set(store, (m = { revision: store.revision, known: new Map() }));
+  if (!m.known.has(key)) m.known.set(key, work());
+  return m.known.get(key) as T;
+}
+
 /** A floor's merged goals, oldest first, and the XP that is waiting for a merge. */
 function history(store: Store, floorId: number): { merged: Merged[]; pending: number } {
   const { crew } = store.floor(floorId);
@@ -72,7 +81,8 @@ function history(store: Store, floorId: number): { merged: Merged[]; pending: nu
   return { merged, pending };
 }
 /** Hired people work on several floors, so their record adds up across the company. */
-export function people(store: Store): Record<string, Person> {
+export const people = (store: Store): Record<string, Person> => remember(store, "people", () => allPeople(store));
+function allPeople(store: Store): Record<string, Person> {
   const all = store.floors().flatMap((f) => history(store, f.id).merged), pay = all.flatMap(earned);
   return Object.fromEntries(store.employees().map((e) => [e.name, {
     ...levelFor(pay.reduce((n, [who, xp]) => n + (who === e.name ? xp : 0), 0), STEP.agent),
@@ -85,7 +95,8 @@ export function people(store: Store): Record<string, Person> {
  * and undone work stops counting. Only finished tasks in a merged goal earn
  * anything; how busy an agent was, or how much of the plan it used, never does.
  */
-export function progress(store: Store, floorId: number): Progress {
+export const progress = (store: Store, floorId: number): Progress => remember(store, floorId, () => floorProgress(store, floorId));
+function floorProgress(store: Store, floorId: number): Progress {
   const { merged, pending } = history(store, floorId);
   const { crew } = store.floor(floorId);
   const agents = [[crew.manager, "manager"], ...crew.builders.map((b) => [b, "builder"]), [crew.reviewer, "reviewer"]] as [string, Exclude<Role, "adviser">][];
