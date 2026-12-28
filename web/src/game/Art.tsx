@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { iconOf, type BubbleKind } from "../floor/bubbles.ts";
+import { emblem, isEmblem, type EmblemId } from "../floor/emblems.ts";
 import { textWidth, write } from "../floor/font.ts";
 import { cat, nameSign, stringLights, tank, thing, trophyCase } from "../floor/furniture.ts";
 import { dark, light, Pix } from "../floor/pix.ts";
@@ -14,6 +15,8 @@ const made = new Map<string, Pix>();
 const once = (key: string, draw: () => Pix) => { if (!made.has(key)) made.set(key, draw()); return made.get(key)!; };
 
 export const Icon = ({ kind, color, zoom = 2 }: { kind: BubbleKind; color?: string; zoom?: number }) => <Picture className="icon" zoom={zoom} pix={once(`icon${kind}${color}`, () => iconOf(kind, color))} />;
+/** What a floor is for, and other small signs. */
+export const Emblem = ({ id, zoom = 2 }: { id: EmblemId | (string & {}); zoom?: number }) => { const known = isEmblem(id) ? id : "other"; return <Picture className="emblem" zoom={zoom} pix={once(`emblem${known}`, () => emblem(known))} />; };
 
 const rewardArt: Record<string, () => Pix> = {
   case: () => trophyCase(4, 10).pix, tank: () => tank(4, 5).pix, arcade: () => thing("cabinet1").pix, cat: () => cat(0).pix,

@@ -19,6 +19,13 @@ export const firstLine = (text: string, max = 90) => { const line = text.trim().
 /** Someone's words inside a sentence. */
 export const quote = (text: string) => `"${firstLine(text).replace(/[.!?]+$/, "")}"`;
 
+export const clockTime = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** "at 23:00" today, and otherwise "tomorrow at 23:00" or "on Friday at 23:00". */
+export function atTime(ts: number, now = Date.now()): string {
+  const days = Math.round((new Date(ts).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000), day = new Date(ts).toLocaleDateString("en", days < 7 ? { weekday: "long" } : { weekday: "long", day: "numeric", month: "long" });
+  return `${days === 0 ? "" : days === 1 ? "tomorrow " : `on ${day} `}at ${clockTime(ts)}`;
+}
+
 export function ago(ts: number, now = Date.now()): string {
   const format = new Intl.RelativeTimeFormat("en", { numeric: "auto" }), minutes = Math.round((ts - now) / 60_000);
   if (minutes > -1) return "just now";

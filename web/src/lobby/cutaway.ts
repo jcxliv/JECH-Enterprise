@@ -1,6 +1,7 @@
 import { everyone } from "../../../server/core/names.ts";
 import { bubble, type BubbleKind } from "../floor/bubbles.ts";
 import { waitsForTurn } from "../floor/doing.ts";
+import { framed, isEmblem } from "../floor/emblems.ts";
 import { textWidth, write } from "../floor/font.ts";
 import { CELL, drawPerson, type Arms, type Pose } from "../floor/person.ts";
 import { dark, light, mix, Pix } from "../floor/pix.ts";
@@ -30,6 +31,7 @@ export function cutaway(f: Slice, w: number, hour: number): Pix {
   p.box(0, WALL, w, SLICE - WALL, "#d6a672").box(0, WALL, w, 3, "rgba(28,16,60,.25)");
   for (let y = WALL + 6, n = 0; y < SLICE; y += 7, n++) { p.box(0, y, w, 1, dark("#d6a672", 0.15)); for (let x = (n * 23) % 44; x < w; x += 44) p.box(x, y - 6, 1, 6, dark("#d6a672", 0.17)); }
   for (const i of [0, 2]) windowAt(p, start + step * i + step / 2, 6, phase, f.id + i);
+  if (isEmblem(f.kind)) framed(p, start + step + 25, 4, f.kind);
   const core = new Set(everyone(f.crew)), team = f.people.filter((x) => core.has(x.name)), hired = f.people.filter((x) => !core.has(x.name));
   const pose = (a: Someone, legs: Pose["legs"]): Pose => ({ view: "front", legs, arms: arms[a.activity] ?? "lap", eyes: f.paused ? "shut" : ["reading", "reviewing", "running"].includes(a.activity) ? "down" : "open" });
   const put = (a: Someone, x: number, y: number, legs: Pose["legs"]) => p.c.drawImage(drawPerson(lookOf(a.name), pose(a, legs), a.visitor).canvas, x - CELL.x, y - CELL.y);
