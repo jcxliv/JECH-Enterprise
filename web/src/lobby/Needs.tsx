@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen, type LobbyState, type Need, type OpenState } from "../api.ts";
-import { ApprovalCard, headline } from "../floor/Inbox.tsx";
+import { ApprovalCard, headline, movedOn, useGone } from "../floor/Inbox.tsx";
 import { paperOf } from "../floor/rooms.ts";
 import { Icon } from "../game/Art.tsx";
 import { Portrait } from "../game/Portrait.tsx";
@@ -29,6 +29,7 @@ export function Needs({ s }: { s: LobbyState }) {
   // Something new in an empty list opens by itself. After an answer the next one
   // stays folded, so a second click can never land on a card nobody has read.
   useEffect(() => { if (!before.current && needs.length) { setOpen(needs[0]!.id); setSaid(""); } before.current = needs.length; }, [needs]);
+  useGone(needs, (a) => { setSaid(`${a.floorName}: ${movedOn(a)}`); if (open === a.id) setOpen(null); });
   const answered = (a: Need) => (ok: boolean, text: string, note = "") => {
     // With a note, something else happened first, so nothing is merged yet.
     setSaid(note ? `${a.floorName}: ${note}` : thanks(a, ok, text)); setOpen(null);

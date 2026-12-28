@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { post, type Mission, type Mode, type OpenState, type QueuedRow } from "../api.ts";
 import { Emblem, Icon } from "../game/Art.tsx";
+import { jobsOf } from "../building/kind.tsx";
 import { settingsAt } from "../place.ts";
 import { visit } from "../project/ProjectRoom.tsx";
 import { atTime, count, firstLine } from "../project/words.ts";
@@ -105,16 +106,16 @@ function NewWork({ s, busy: later, close }: { s: OpenState; busy: boolean; close
     <form className={later ? "mi-form" : "goal new"} onSubmit={submit}>
       {told && <p className="mi-added" role="status"><Emblem id="moon" /> {told}</p>}
       {!later && (last ? <p className="mi-last"><b>Last mission: {last.status === "complete" ? "finished" : "stopped"}.</b> {last.report} {last.status === "complete" && see()}{final.map((a) => { const who = s.staff.find((e) => e.id === a.employee_id); return who && <span key={a.id} className="mi-final"><b>{who.name}, {who.title}, looked it over at the end:</b> {a.summary} <a href={link(s).who(who.name)}>Read the advice</a></span>; })}</p>
-        : s.goal && <p className="mi-last"><b>Last goal: {goalStatus[s.goal.status]!.toLowerCase()}.</b> {s.goal.status === "complete" && !s.goal.undone && see(s.goal.id)}</p>)}
+        : s.goal && <p className="mi-last">{s.goal.status === "complete" && s.goal.merge_sha === "" ? <><b>Last goal: finished.</b> Nothing had to change, so there was nothing to merge. {lastWords(s)}</> : <><b>Last goal: {goalStatus[s.goal.status]!.toLowerCase()}.</b> {s.goal.status === "complete" && !s.goal.undone && see(s.goal.id)}</>}</p>)}
       <fieldset className="mi-kind"><legend>{later ? "What should come next?" : "What's next for this floor?"}</legend>
         <label><input type="radio" name="kind" checked={!mission} onChange={() => pickKind("goal")} /><span><b>One goal</b><small>A single feature or fix</small></span></label>
         <label><input type="radio" name="kind" checked={mission} onChange={() => pickKind("mission")} /><span><b>A mission</b><small>Something bigger, built milestone by milestone</small></span></label>
       </fieldset>
-      <label>{mission ? "Mission" : "Goal"}
-        <textarea rows={3} required autoFocus={later} value={text} onChange={(e) => setText(e.target.value)} placeholder={mission ? "Turn this into a notes app I would use every day: tags, search, and saving between visits." : "Add a search box to the notes list. It should filter as I type and ignore upper and lower case."} />
+      <label>{mission ? "Mission" : jobsOf(s.floor.kind).goal ? "Question or goal" : "Goal"}
+        <textarea rows={3} required autoFocus={later} value={text} onChange={(e) => setText(e.target.value)} placeholder={mission ? jobsOf(s.floor.kind).mission ?? "Turn this into a notes app I would use every day: tags, search, and saving between visits." : jobsOf(s.floor.kind).goal ?? "Add a search box to the notes list. It should filter as I type and ignore upper and lower case."} />
       </label>
       {mission && <label>Finished when
-        <textarea rows={2} required value={finish} onChange={(e) => setFinish(e.target.value)} placeholder="I can tag, search and reload without losing notes, and each has tests." />
+        <textarea rows={2} required value={finish} onChange={(e) => setFinish(e.target.value)} placeholder={jobsOf(s.floor.kind).finish ?? "I can tag, search and reload without losing notes, and each has tests."} />
         <small>Make it something that can be checked. {reviewer} checks it before the team may stop.</small>
       </label>}
       <fieldset className="mi-modes"><legend>How much should the team ask you?</legend>
@@ -138,6 +139,8 @@ function NewWork({ s, busy: later, close }: { s: OpenState; busy: boolean; close
     </form>
   );
 }
+/** What the team found when nothing had to change. */
+const lastWords = (s: OpenState) => s.tasks.filter((t) => t.status === "done").map((t) => t.summary).join(" ");
 function contractorWords(s: OpenState, manager: string): string {
   const policy = valueOf<string>(s, "contractors.policy");
   if (policy === "off") return "Your settings do not allow contractors, so the team works with the people who are here.";
@@ -146,7 +149,7 @@ function contractorWords(s: OpenState, manager: string): string {
 
 function MissionPanel({ s, m }: { s: OpenState; m: Mission }) {
   const used = m.milestones.reduce((n, g) => n + (g.status === "planning" || g.status === "awaiting_plan" ? 0 : g.total), 0);
-  const hours = (Date.now() - m.created_at) / 3_600_000;
+  const hours = (Date.now() - m.created_at - m.waited_ms) / 3_600_000;
   const brought = s.staff.filter((e) => e.goal_id !== null && e.access === "maker" && m.milestones.some((g) => g.id === e.goal_id)).length;
   const modeName = modes.find((x) => x.id === m.mode)!.name;
   const title = m.status === "awaiting_merge" ? "Mission report ready" : m.status === "wrapping" ? "Mission: finishing up" : `Mission on ${modeName}`;

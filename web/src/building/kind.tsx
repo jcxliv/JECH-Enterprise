@@ -23,8 +23,13 @@ export const projectsOf = (building: FloorCard[]) => building.filter((f) => fami
 export const hasPages = (kind: string) => ["website", "webapp", "game", "data", "design"].includes(kind);
 
 /** What people do here, where that is more than building and reviewing code. */
-const jobs: Partial<Record<string, { builder: string; reviewer: string; building: string }>> = { research: { builder: "researcher", reviewer: "fact checker", building: "Looking up" }, writing: { builder: "writer", reviewer: "editor", building: "Writing" } };
-export const jobsOf = (kind: string) => jobs[kind] ?? { builder: "builder", reviewer: "reviewer", building: "Building" };
+interface Jobs { builder: string; reviewer: string; building: string; /** Examples of what to ask for. */ goal?: string; mission?: string; finish?: string }
+const jobs: Partial<Record<string, Jobs>> = {
+  research: { builder: "researcher", reviewer: "fact checker", building: "Looking up", goal: "Is a heat pump worth it for a house from 1970, and what should I ask an installer?", mission: "Everything I should know before I buy a heat pump: the kinds, the costs, the grants and the usual mistakes.", finish: "One report answers it in plain words, with a source for every claim." },
+  writing: { builder: "writer", reviewer: "editor", building: "Writing", goal: "Write the first chapter, about where the story begins. Keep it under two pages.", mission: "A short guide to our garden, one chapter for each season.", finish: "Every season has a chapter, and someone who never gardened can follow it." },
+};
+const usual: Jobs = { builder: "builder", reviewer: "reviewer", building: "Building" };
+export const jobsOf = (kind: string): Jobs => jobs[kind] ?? usual;
 /** "Skilled builder" becomes "Skilled researcher" on a research floor. */
 export function titleHere(kind: string, title: string): string {
   const { builder, reviewer } = jobsOf(kind), cap = (from: string, to: string) => (from[0] === from[0]!.toUpperCase() ? to[0]!.toUpperCase() + to.slice(1) : to);

@@ -23,6 +23,7 @@ export function Pictures({ floor, list }: { floor: number; list: Seen[] }) {
       {picks}
       <div className={`seen-pair is-${now.size}`}>{times.map((t) => <figure key={t}><figcaption>{t === "before" ? "Before" : "After"}</figcaption>
         {now[t] ? <button type="button" onClick={() => setBig(t)} aria-label={`Look closer: ${pageName(now.page)}, ${sizes[now.size].toLowerCase()} size, ${t}`}><Shot floor={floor} s={now} t={t} /></button> : <p className="empty">This page is new.</p>}</figure>)}</div>
+      <small>Choose a picture to see it large.</small>
       {big && <Closer floor={floor} s={now} first={big} picks={picks} close={() => setBig(null)} />}
     </section>
   );

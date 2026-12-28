@@ -10,7 +10,7 @@ const words = (e: EventRow) => (e.type === "advised" || e.type === "found" ? e.t
 /** Some events need a few more words to make sense beside a name. */
 const types: Record<string, string> = {
   pictures: "took pictures", "no pictures": "could not take pictures", "sources listed": "checked the source list", "sources missing": "found a gap in the sources", offline: "cannot reach Claude", asleep: "was asleep",
-  published: "published to GitHub", updated: "got a newer version", usage: "on your Claude plan", "tests passed": "ran the tests: passed", "tests failed": "ran the tests: failed",
+  published: "published to GitHub", updated: "got a newer version", usage: "on your Claude plan", complete: "finished the goal", "tests passed": "ran the tests: passed", "tests failed": "ran the tests: failed",
 };
 export function Log({ events, who, clear }: { events: EventRow[]; who: string | null; clear: () => void }) {
   const [all, setAll] = useState(false);

@@ -67,8 +67,7 @@ function Storey({ s, f, at: i, arranging, w, hour }: { s: LobbyState; f: Slice; 
     <span className="view"><i className={`lamp is-${lampOf(f, s.office)}`} /><Picture f={f} w={w} hour={hour} /></span>
     <span className="about">
       <span className="name"><strong>{f.name}</strong><span className="lv">Lv {f.level}</span>{f.needs > 0 && <b className="needs">{needsWords(f.needs)}</b>}</span>
-      <span className="kindline"><KindTag kind={f.kind} />{checks && <i>{checks}</i>}<span className="path" title={f.shown}>{f.shown}</span></span>
-      {others.length > 0 && <span className="kin">{isDepartment(f) && kin[0] !== f ? `Department of ${kin[0]!.name}` : `Same project as ${names(others.map((x) => x.name))}`}</span>}
+      <span className="kindline"><KindTag kind={f.kind} />{checks && <i>{checks}</i>}{others.length > 0 && <span className="kin">{isDepartment(f) && kin[0]!.id !== f.id ? `for ${kin[0]!.name}` : `with ${names(others.map((x) => x.name))}`}</span>}<span className="path" title={f.shown}>{f.shown}</span></span>
       <span className="state"><span>{f.problem || (f.startsAt && f.state === "free" ? "" : stateWords(f, s.office))}{f.startsAt && !f.problem && <span className="later"><Emblem id="moon" zoom={1.5} /> Starts {atTime(f.startsAt)}</span>}{line > 0 && <em>, {line} more in line</em>}</span>{total > 0 && <progress max={total} value={done} aria-label={`${done} of ${count(total, "task")} done`} />}</span>
       {f.doing ? <span className="doing">{firstLine(f.doing, 110)}</span> : !f.problem && !f.paused && !f.startsAt && <span className="doing is-free">Ready for a goal. {f.crew.manager} runs this floor.</span>}
       {people && <span className="people" title={people}>{people}</span>}

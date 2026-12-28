@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { hasPages } from "../building/kind.tsx";
 import { post, type ApprovalRow, type OpenState, type TaskRow } from "../api.ts";
 import { Icon } from "../game/Art.tsx";
@@ -19,10 +19,24 @@ interface Contractor { name: string; title: string; brief: string; why: string }
 /** Where a card can send the owner for a closer look. */
 export interface Looks { showDiff: () => void; showTask?: (t: TaskRow) => void }
 
+/** Requests that are being answered from this page. */
+const mine = new Set<number>();
+/** Tells when a request goes away by itself, because whoever asked did not need the answer any more. */
+export function useGone<T extends ApprovalRow>(list: T[], tell: (a: T) => void): void {
+  const before = useRef(list);
+  useEffect(() => {
+    const gone = before.current.find((a) => (a.kind === "question" || a.kind === "command") && !mine.has(a.id) && !list.some((x) => x.id === a.id));
+    before.current = list;
+    if (gone) tell(gone);
+  }, [list]);
+}
+export const movedOn = (a: ApprovalRow) => `${a.actor} does not need an answer any more, and went on without it.`;
+
 /** Everything on this floor that waits for the owner. `showTask` opens one task's changes. */
 export function Inbox({ s, ...looks }: { s: OpenState } & Looks) {
   // An answer can lead to more work first. The card is gone by then, so it is said here.
   const [said, setSaid] = useState("");
+  useGone(s.approvals, (a) => setSaid(movedOn(a)));
   return (
     <section className={`frame desk${s.approvals.length ? " busy" : ""}`} aria-label="Needs you">
       <h2>Needs you {s.approvals.length > 0 && <b>{s.approvals.length}</b>}</h2>
@@ -53,7 +67,15 @@ export function ApprovalCard({ a, s, showDiff, showTask, done }: { a: ApprovalRo
   const { tasks } = s, main = s.floor.main_branch, goalText = s.goal?.text ?? "", staff = s.agents.map((x) => x.name), { reviewer, builders } = crewOf(s);
   const [text, setText] = useDraft(`answer:${a.id}`, "");
   const { busy, run, problem } = useAction();
-  const answer = async (ok: boolean, words = text) => { let note = ""; if (await run(async () => { note = (await post(`approvals/${a.id}`, { ok, text: words })).note ?? ""; })) done?.(ok, words, note); };
+  const answer = async (ok: boolean, words = text) => {
+    let note = "";
+    mine.add(a.id);
+    const sent = await run(async () => {
+      // Someone may have moved on just before the answer came. That is no error, only news.
+      try { note = (await post(`approvals/${a.id}`, { ok, text: words })).note ?? ""; } catch (err) { if (!/already answered|no such approval/.test(String(err))) throw err; note = movedOn(a); }
+    });
+    if (sent) done?.(ok, words, note); else mine.delete(a.id);
+  };
   const p = a.payload, task = tasks.find((t) => t.id === a.task_id);
   const note = (label: string, placeholder: string) => <label>{label}<textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} /></label>;
   const card = (body: ReactNode, buttons: ReactNode) => (

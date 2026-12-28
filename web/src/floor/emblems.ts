@@ -18,7 +18,7 @@ const art = {
   research: [".nnnnnnnn..", ".wwwwwwwn..", ".wddddwwn..", ".wwwwwBBB..", ".wdddBcccB.", ".wwwBcwcccB", ".wddBcccccB", ".wwwBcccccB", ".wwwwBcccBn", ".wwwwwBBBnN", "..........N"],
   other: ["....yyy....", "...yyyyy...", "...yyyyyY..", "..yyydyyY..", "..yyyyyyY..", "..yydydyY..", "...yydyY...", "...yydyY...", "....sss....", "....ddd....", "....sss...."],
   features: ["....GGG....", "....GgG....", "....GgG....", "....GgG....", "GGGGGgGGGGG", "GgggggggggG", "GGGGGgGGGGG", "....GgG....", "....GgG....", "....GgG....", "....GGG...."],
-  testing: ["..k.....k..", "...k...k...", "....kkk....", "k..kkkkk..k", ".krrrkrrrk.", "..rkrkrkr..", "kkrrrkrrrkk", "..rkrkrkr..", ".krrrkrrrk.", "k..rrkrr..k", "....rkr...."],
+  testing: ["..s.....s..", "...s...s...", "....ddd....", "s..ddddd..s", ".srrrdrrrs.", "..rkrdrkr..", "ssrrrdrrrss", "..rkrdrkr..", ".srrrdrrrs.", "s..rrdrr..s", "....rdr...."],
   design: ["...NNNNN...", ".NNNNNNNNN.", ".NrrNNbbNN.", "NNrrNNbbNNN", "NNNNNNNNyyN", "NggNNNNNyyN", "NggNN...NNN", "NNNN.....N.", ".NppNN.....", "..NppNN....", "....NNNN..."],
   upkeep: ["BBBBBBBBBBB", "BcccccbbbbB", "BccccccbbwB", "BcccccbbwwB", "BcwccbbwwbB", "BcwwcbwwbbB", ".BcwwwwbbB.", ".BccwwbbbB.", "..BccbbbB..", "...BcbbB...", "....BBB...."],
   docs: ["...........", ".wwww.wwww.", "wwwwwkwwwww", "wdddwkwdddw", "wwwwwkwwwww", "wdddwkwddww", "wwwwwkwwwww", "wddwwkwdddw", "wwwwwkwwwww", "ttttwkwtttt", ".tttttttt.."],
