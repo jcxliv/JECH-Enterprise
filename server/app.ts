@@ -473,7 +473,7 @@ export class App {
     const floor = this.floors.get(offer.floorId);
     if (!floor) throw new Error(`${offer.floor} is not open any more`);
     const planned = offer.work ?? (given("text") ? this.newWork("goal", { mode: store.setting("goals.mode") as string }) : null);
-    const work: NewWork | null = planned && { ...planned, text: given("text") ?? planned.text, finish: given("finish") ?? planned.finish, mode: (given("mode") ?? planned.mode) as Mode };
+    const work: NewWork | null = planned && { ...planned, text: given("text") ?? planned.text, finish: given("finish") ?? planned.finish, mode: (given("mode") ?? planned.mode) as Mode, start_at: Number(body.startAt) || planned.start_at || null };
     // Hire first, so the people are there when the work is planned. Whoever is hired
     // comes off the card at once, so trying again after an error cannot hire twice.
     const hires = (Array.isArray(body.hires) ? body.hires : []) as { index: number; name: string }[], wanted = [...offer.hires];

@@ -1,12 +1,24 @@
 # JECH Enterprise
 
-A local, gamified workspace where each floor is a software project with its own team of Claude agents. You give a floor a goal. A manager plans it, builders build it, a reviewer checks it, and you approve what reaches your main branch.
+A local, gamified workspace where each floor is a project with its own team of Claude agents. You give a floor a goal. A manager plans it, builders build it, a reviewer checks it, and you approve what reaches your main branch.
 
 The Floor tab shows the team at work. The Project tab shows what your project is, what each merged goal changed, and lets you try it or undo a change. Several floors can be open at once, and each project keeps its own floor, so its history and XP are there when you reopen it.
 
 ## The building
 
-The app opens in the lobby. It shows what needs you on every floor, what each floor is doing, and Valerie, your chief of staff. Tell her what you want: she suggests which floor should do it and how, and you decide. She starts, approves and merges nothing.
+The app opens in the lobby. It shows what needs you on every floor, what each floor is doing, and Valerie, your chief of staff. Tell her what you want, even just an idea: she suggests a new floor, a department, or work for a floor you have, on a card you can change. She starts, approves and merges nothing.
+
+## Opening a floor
+
+- **Something new:** say what you are making and give it a name. The app creates the folder next to the JECH_Enterprise folder (or wherever you choose), with a small working start and tests.
+- **A folder you have:** pick it by clicking, on the Linux or the Windows side. If it has no git history yet, the app offers to start one and shows what goes in.
+- **A department:** another team for a project that is open, for example for testing or design. Each has its own line of work. When two change the same thing, the second one's team first combines both and tests the result.
+
+What you choose as its purpose sets the starting files, the suggested people, what the team pays attention to and how work is checked: website, web app, game, automation, data and charts, writing, research, other software, or something else in your own words.
+
+**The test command** is how work gets checked without taking an agent's word for it. The app looks for one, or the team sets tests up as its first task. You can also choose no tests: then only the reviewer checks, cards say "reviewed, not tested", and Autopilot is off for that floor.
+
+**Research floors** answer questions with a report where every claim has a source. They can search and read public web pages, but have no command line and see no other project. Instead of running tests, the reviewer opens every source.
 
 Everyone in the building shares one limit on how many people work at once (2, unless you change it). The rest wait their turn, and floors higher in your order go first. Work you give to a busy floor waits in line and starts by itself.
 
@@ -51,13 +63,25 @@ Employees belong to the company and can work on several floors, with separate no
 
 A **project brief** says what the project is for. Morgan can draft it and you approve it. Everyone works from it, and the alignment lead checks against it.
 
+## Seeing the page
+
+When a change can be seen, a hidden browser without internet takes pictures of the page on a desktop and a phone size. Builders can look at their work, the reviewer and advisers get the pictures, and you see before and after when you approve. The settings page installs that browser with one click (about 120 MB in `~/.jech/browser`, no administrator rights). You can turn pictures off.
+
 ## Goals, missions and Autopilot
 
 A **goal** is one feature or fix. A **mission** is something bigger with a finish condition: Morgan plans one milestone at a time and replans after each. The team may only stop when the tests pass and Quinn agrees the finish condition is met, or when it reaches your time or task limit or makes no progress twice in a row.
 
 - **Supervised:** you approve the plan, every finished task and the merge.
 - **Milestone:** you approve each plan and each merge.
-- **Autopilot** (missions only): nothing waits for you. Unusual commands are refused, Morgan answers questions, and stuck tasks are skipped and reported. Work collects on `jech/work`, and main never changes until you approve the final report. Keep the computer awake and the app open.
+- **Autopilot** (missions only): nothing waits for you. Unusual commands are refused, Morgan answers questions, and stuck tasks are skipped and reported. Work collects on `jech/work`, and main never changes until you approve the final report.
+
+### Overnight
+
+A mission can start at a set time. While a team works, the app keeps Windows from falling asleep, as long as it stays open and a laptop's lid stays open too. If your Claude plan runs out, work waits for the reset and goes on by itself, also after the app was closed and opened again. If the internet drops, agents try again until it is back. None of that waiting counts toward a mission's time limit. In the morning, the lobby shows what was finished, skipped and refused.
+
+## Publishing to GitHub
+
+The Project tab can send your main branch to GitHub, using the sign-in of GitHub's own `gh` program. It first shows what would go out and warns about passwords, keys and personal details, including ones that only exist in older versions. Nothing is sent before you click, unapproved work stays here, and newer work on GitHub is never overwritten. Agents cannot publish.
 
 ## Who decides what
 
@@ -68,16 +92,16 @@ Agents judge how to do the work. Ordinary code decides task status, runs the tes
 - Agents can only change files in their own work folder.
 - With `socat` installed, agents' shell commands run in Claude Code's sandbox. Without it, every command asks you first.
 - Your test and setup commands, and anything you run from Try it, cannot see your home folder (except developer tools such as Node), your Windows drives or your login. Tests and previews have no internet. The setup command does, so it can download packages. When a task needs a new package, the builder asks, you approve, and the platform installs it without running the package's own install scripts.
-- Agents get a short list of tools: reading, editing and running commands. The manager and reviewer can only read.
+- Agents get a short list of tools: reading, editing and running commands. The manager and reviewer can only read. Only research floors can use the web.
 - The app only listens on this computer and needs the private key.
 
 ## Settings
 
-The gear icon opens the settings, for the whole company or for one floor. Basic settings cover pace, contractors and how much the team asks you. Advanced settings cover the model and effort for each role, how work is split, what happens when things go wrong, who may ask whom, and standing instructions. Some things cannot be turned off: every change is tested and reviewed, nothing reaches main without you, and everyone works in their own folder and in the sandbox.
+The gear icon opens the settings, for the whole company or for one floor. Basic settings cover pace, contractors and how much the team asks you. Advanced settings cover the model and effort for each role, how work is split, what happens when things go wrong, who may ask whom, and standing instructions. Some things cannot be turned off: every change is reviewed, and tested wherever the project has tests, nothing reaches main without you, and everyone works in their own folder and in the sandbox.
 
 ## Your Claude account
 
-JECH Enterprise starts the `claude` program you installed and signed in to. It never sees or stores your login, and ignores `ANTHROPIC_API_KEY`. All agents share your plan's limits, and the floor pauses when Claude reports the limit is near. Anyone else using this project needs their own Claude Code and account.
+JECH Enterprise starts the `claude` program you installed and signed in to. It never sees or stores your login, and ignores `ANTHROPIC_API_KEY`. All agents share your plan's limits, and work pauses when Claude reports the limit is near, until the plan resets. Anyone else using this project needs their own Claude Code and account.
 
 ## Where things live
 
@@ -86,10 +110,10 @@ JECH Enterprise starts the `claude` program you installed and signed in to. It n
 | `server/agents` | Starting and talking to Claude Code. All launch settings are in `claude.ts` |
 | `server/core` | Tasks, git, sandbox, permissions and the floor's loop (`floor.ts`) |
 | `server/mcp` | The tools agents use to reach the platform |
-| `server/project` | What changed, files and previews |
+| `server/project` | Opening folders, starting files, what changed, previews, pictures and publishing |
 | `server/game` | XP, levels and trophies, worked out from history |
 | `web/src` | The interface, one folder per part |
-| `~/.jech` | Your data: history and key in `private`, work folders in `work` |
+| `~/.jech` | Your data: history and key in `private`, work folders in `work`, pictures of pages in `pictures` |
 
 ## Commands
 
@@ -99,6 +123,8 @@ JECH Enterprise starts the `claude` program you installed and signed in to. It n
 | `npm run typecheck` | Checks types |
 | `npm run proof` | Checks that Claude Code still works the way this app needs (uses a little of your plan) |
 | `npm run trial` | One real goal from start to finish on a throwaway project (uses some of your plan). Add `-- --mission` for a small Autopilot mission, `-- --building` for two floors at once, or `-- --staff` for one with hired specialists and a contractor |
+| `node scripts/valerie.ts` | Asks the real Valerie 24 different things and checks what she suggests (uses a little of your plan) |
+| `node scripts/rehearsal.ts <project>` | A rehearsal for the night on a copy of a project, with a crash and a pretend plan limit (uses some of your plan, up to 40 minutes) |
 
 ## License
 
