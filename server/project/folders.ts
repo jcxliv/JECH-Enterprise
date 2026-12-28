@@ -60,17 +60,20 @@ export interface FolderLook {
   git: "none" | "empty" | "ready"; branch: string;
   kind: string; testCommand: string; setupCommand: string; startCommand: string;
   /** For a folder without git: what would be saved first, and what looks like it should not be. */
-  first: { files: number; megabytes: number; left: string[] } | null;
+  first: { files: number; megabytes: number; left: string[]; /** There is more than was counted. */ more: boolean } | null;
+  /** A whole home folder or drive, which is never one project. */
+  broad: boolean;
 }
 const readJson = (file: string): any => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
 
 export async function lookAt(typed: string): Promise<FolderLook> {
   if (!typed.trim()) throw new Error("choose a folder first");
   let path = toPath(typed);
-  const none = { path, shown: shown(path), name: basename(path), exists: false, empty: true, git: "none" as const, branch: "", kind: "", testCommand: "", setupCommand: "", startCommand: "", first: null };
+  const none = { path, shown: shown(path), name: basename(path), exists: false, empty: true, git: "none" as const, branch: "", kind: "", testCommand: "", setupCommand: "", startCommand: "", first: null, broad: false };
   if (!existsSync(path)) return none;
   if (!statSync(path).isDirectory()) throw new Error(`${shown(path)} is a file, not a folder`);
   path = realpathSync(path);
+  if (isBroad(path)) return { ...none, path, shown: shown(path), exists: true, empty: false, broad: true };
   let state: FolderLook["git"] = "none", branch = "";
   try {
     const top = (await git(["rev-parse", "--show-toplevel"], path)).trim();
@@ -108,10 +111,13 @@ export function detect(path: string, names = readdirSync(path)): Pick<FolderLook
 // Never saved in a project's history without the owner saying so in a .gitignore of their own.
 const never = ["node_modules/", ".env*", "*.pem", "*.key", "*.pfx", "id_rsa*", "id_ed25519*", ".venv/", "venv/", "__pycache__/", ".DS_Store", "Thumbs.db", "desktop.ini"];
 const isNever = (n: string) => /^(node_modules|\.env.*|.*\.(pem|key|pfx)|id_(rsa|ed25519).*|\.?venv|__pycache__|\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(n);
-function firstSave(root: string): NonNullable<FolderLook["first"]> {
-  let files = 0, bytes = 0;
+const isBroad = (path: string): boolean => path === "/" || path === "/home" || path === realpathSync(homedir()) || /^\/mnt\/[a-z](\/Users(\/[^/]+)?)?$/i.test(path);
+/** Counting stops after a while, because Windows folders are slow to go through. */
+function firstSave(root: string, ms = 2500): NonNullable<FolderLook["first"]> {
+  const until = Date.now() + ms;
+  let files = 0, bytes = 0, more = false;
   const left = new Set<string>(), walk = (dir: string, depth: number) => {
-    if (files > 6000 || depth > 12) return;
+    if (files > 6000 || depth > 12 || Date.now() > until) { more = true; return; }
     for (const f of readdirSync(dir, { withFileTypes: true })) {
       if (f.name === ".git") continue;
       if (isNever(f.name)) { left.add(f.name); continue; }
@@ -121,15 +127,16 @@ function firstSave(root: string): NonNullable<FolderLook["first"]> {
     }
   };
   walk(root, 0);
-  return { files, megabytes: Math.round(bytes / 104_857.6) / 10, left: [...left].slice(0, 12) };
+  return { files, megabytes: Math.round(bytes / 104_857.6) / 10, left: [...left].slice(0, 12), more };
 }
 
 /** Turn an existing folder into a project, saving what is there as its first version. */
 export async function startGit(path: string): Promise<void> {
   const look = await lookAt(path);
   if (look.git === "ready") return;
-  if (look.path === realpathSync(homedir()) || /^\/mnt\/[a-z](\/Users(\/[^/]+)?)?$/i.test(look.path) || look.path === "/") throw new Error("choose a folder for one project, not a whole home folder or drive");
-  if (look.first && (look.first.files > 5000 || look.first.megabytes > 500)) throw new Error(`that folder holds ${look.first.files} files and ${look.first.megabytes} MB, which is too much for one project; choose the project's own folder`);
+  if (look.broad) throw new Error("choose a folder for one project, not a whole home folder or drive");
+  const all = firstSave(look.path, 60_000);
+  if (all.more || all.files > 5000 || all.megabytes > 500) throw new Error(`that folder holds ${all.files}${all.more ? " or more" : ""} files and ${all.megabytes} MB, which is too much for one project; choose the project's own folder`);
   if (look.git === "none") await git(["init", "-q", "-b", "main"], look.path);
   await git(["config", "core.autocrlf", "false"], look.path);
   const ignore = join(look.path, ".gitignore"), old = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";

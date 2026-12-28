@@ -333,6 +333,7 @@ export class App {
       if (!f.path) throw new Error("choose the project's folder");
       const found = await lookAt(f.path);
       if (!found.exists) throw new Error(`${found.shown} does not exist`);
+      if (found.broad) throw new Error("choose a folder for one project, not a whole home folder or drive");
       if (found.git !== "ready") {
         if (!f.initGit) throw new Error("this folder has no history yet; agree to set that up first");
         await startGit(found.path);
