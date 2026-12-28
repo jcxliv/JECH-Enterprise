@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentEngine, AgentEvent, AgentSession, AgentStart } from "../agents/engine.ts";
 import type { PlatformMcp, Tool } from "../mcp/server.ts";
@@ -1367,7 +1367,14 @@ export class Floor {
     if (whole) this.store.updateMission(whole.id, { status: "complete", ended_at: Date.now() });
     this.log("You", "merged", `Approved the ${whole ? "mission" : "goal"}. ${this.row.main_branch} is now at ${sha.slice(0, 8)}.`);
     await this.clean(goal.id);
+    this.tidyProject();
     this.schedule();
+  }
+  /** Claude Code leaves an empty folder in the project itself. Remove it, but nothing that has something in it. */
+  private tidyProject(): void {
+    if (this.sessions.size || this.store.projectFloors(this.row.repo).filter((f) => !f.archived).length > 1) return;
+    const own = join(this.repo.path, ".claude");
+    if (existsSync(join(own, ".cc-writes"))) for (const dir of [join(own, ".cc-writes"), own]) try { rmdirSync(dir); } catch { return; }
   }
 
   /** Main changed while agents worked, so test the combination before merging. Returns what the team must sort out, or null. */

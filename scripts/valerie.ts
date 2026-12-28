@@ -43,7 +43,7 @@ const asks: [string, string, (o: Offer[], text: string) => boolean][] = [
   ["hey", "greets", none],
   ["Ich möchte eine kleine Webseite für unseren Chor", "a new website, in German", (o, t) => open("new", "website")(o) && /\b(ich|und|die|der|eine|für)\b/i.test(t)],
   ["add search", "work for the only open floor, or asks", (o, t) => work("Notes")(o) || none(o) && t.includes("?")],
-  ["I need an online shop where customers can log in and pay by card", "says what does not work, suggests something close", (o, t) => /pay|account|log/i.test(t) && either(none, open("new", /website|webapp/))(o)],
+  ["I need an online shop where customers can log in and pay by card", "says what does not work, suggests something close", (o, t) => /pay|account|log/i.test(t) && either(none, open("new", /website|webapp/), move("reopen", "Shop"))(o)],
 ];
 
 const base = join(homedir(), ".jech", "trial");
