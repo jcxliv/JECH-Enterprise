@@ -119,7 +119,8 @@ function extras(p: Pix, look: Look, view: View, y: number, open: boolean) {
   if (e === "crown") { const c = "#ffcf4a", d = "#c98a24"; p.box(-5, y - 2, 10, 3, c).box(-5, y - 4, 2, 2, c).box(-1, y - 5, 2, 3, c).box(3, y - 4, 2, 2, c).box(-5, y, 10, 1, d).box(-1, y - 1, 2, 1, "#e8506a").box(-4, y - 1, 1, 1, "#69d2e7").box(3, y - 1, 1, 1, "#69d2e7"); }
 }
 
-export function drawPerson(look: Look, pose: Pose): Pix {
+/** `badge` is for visitors: an orange cord with a card on it. */
+export function drawPerson(look: Look, pose: Pose, badge = false): Pix {
   const p = new Pix(CELL.w, CELL.h).at(CELL.x, CELL.y);
   const { view, legs, arms } = pose, side = view === "side", front = view === "front";
   const pants = look.outfit === "overalls" ? look.color : look.outfit === "armor" ? "#7d86a3" : "#3d3a63", shoe = "#4a2f3a";
@@ -145,6 +146,12 @@ export function drawPerson(look: Look, pose: Pose): Pix {
   if (side && arms === "swing1") { arm(2, top + 2, 3); hand(3, top + 5); }
   if (side && arms === "swing2") { arm(-4, top + 2, 3); hand(-5, top + 5); }
   if (side) clothes(p, look, view, -4, top, 8, bottom); else clothes(p, look, view, -5, top, 10, bottom);
+  if (badge) {
+    const cord = "#ff8a3c";
+    if (view === "back") p.box(-3, top, 6, 1, cord);
+    else if (side) p.box(0, top, 1, 4, cord).box(0, top + 4, 3, 4, "#fffaf0").box(0, top + 4, 3, 1, cord);
+    else p.box(-3, top, 1, 2, cord).box(2, top, 1, 2, cord).box(-2, top + 2, 1, 2, cord).box(1, top + 2, 1, 2, cord).box(-2, top + 4, 4, 4, "#fffaf0").box(-2, top + 4, 4, 1, cord).box(-1, top + 6, 2, 1, "#7a6a86");
+  }
 
   const hy = top - 11 + (pose.nod ?? 0), eyes = pose.eyes ?? "open", E = "#2a1c3a";
   const drawHead = () => {

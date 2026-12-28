@@ -18,7 +18,21 @@ const defaults: Record<string, Look> = {
   Sam: { hair: "curly", hairColor: "#3a2b4a", skin: "#b3744d", outfit: "overalls", color: "#ecbb48", extra: "none" },
   Quinn: { hair: "bob", hairColor: "#d5d3e6", skin: "#f0bd94", outfit: "stripes", color: "#8060c4", extra: "glasses" },
 };
-export const defaultLook = (name: string): Look => defaults[name] ?? defaults.Robin!;
+const own = <T,>(from: Record<string, T>, name: string): T | undefined => (Object.hasOwn(from, name) ? from[name] : undefined);
+const usual = new Map(Object.entries(defaults));
+/** Hired people look different from each other from the first day. Each part comes from their name alone, and says nothing about their job. */
+export function defaultLook(name: string): Look {
+  let look = usual.get(name);
+  if (!look) {
+    let n = 2166136261;
+    for (const ch of name.trim().toLowerCase()) n = Math.imul(n ^ ch.codePointAt(0)!, 16777619);
+    const pick = <T,>(list: T[]): T => { n = Math.imul(n ^ (n >>> 15), 2246822519) + 0x9e3779b9; return list[((n ^ (n >>> 13)) >>> 0) % list.length]!; };
+    const start = (list: Choice[]) => pick(list.filter((c) => c.level === 1)).id;
+    look = { hair: start(hairs), hairColor: pick(hairColors.slice(0, 6)), skin: pick(skins), outfit: start(outfits), color: pick(colors), extra: pick(["none", "none", "none", "glasses"]) };
+    usual.set(name, look);
+  }
+  return look;
+}
 
 const KEY = "jech.looks";
 const known: Record<keyof Look, string[]> = { hair: hairs.map((h) => h.id), hairColor: hairColors, skin: skins, outfit: outfits.map((o) => o.id), color: colors, extra: extras.map((e) => e.id) };
@@ -38,7 +52,7 @@ function saved(): Record<string, Look> {
   } catch { /* A blocked or damaged store only means default clothes. */ }
   return cache;
 }
-export const lookOf = (name: string): Look => saved()[name] ?? defaultLook(name);
+export const lookOf = (name: string): Look => own(saved(), name) ?? defaultLook(name);
 export function setLook(name: string, look: Look | null): void {
   const next = { ...saved() };
   if (look) next[name] = look; else delete next[name];

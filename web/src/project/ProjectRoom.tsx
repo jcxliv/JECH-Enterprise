@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { post, type OpenState } from "../api.ts";
 import type { Overview, Version } from "../../../server/project/types.ts";
+import { BriefLine } from "../team/Brief.tsx";
 import { useAction } from "../ui/useAction.tsx";
 import { Changes } from "./Changes.tsx";
 import { useFresh } from "./data.ts";
@@ -34,6 +35,7 @@ export function ProjectRoom({ s }: { s: OpenState }) {
           <h2>{s.floor.name}</h2>
           <p>{data.about || "This project has no description yet. A README file would show here."}</p>
           <p className="pr-soft">{count(data.files, "file")}, {merged ? `${count(merged, "change")} from your team` : "no changes from your team yet"}</p>
+          <BriefLine s={s} />
         </div>
         <Folder path={data.folder} explorer={data.explorer} />
         <nav className="pr-tabs" aria-label="Project views">{(Object.keys(views) as View[]).map((v) => (

@@ -6,7 +6,7 @@
 .goal fieldset input { margin: 4px 0 0; accent-color: var(--lamp); }
 .goal fieldset small { display: block; }
 .mi-last { color: var(--soft); } .mi-last b { color: var(--ink); } .mi-last a { color: var(--lamp); }
-.mi-limits { display: grid; grid-template-columns: 140px 120px 1fr; gap: 12px; align-items: end; }
+.mi-limits { display: grid; grid-template-columns: 160px 140px 1fr; gap: 12px; align-items: end; }
 .mi-finish { margin-top: 6px; color: var(--soft); } .mi-finish b { color: var(--ink); }
 .mi-panel { display: grid; grid-template-columns: 1fr auto; } .mi-panel .confirm { max-width: 320px; justify-content: end; }
 .mi-stones { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
@@ -15,4 +15,6 @@
 .mi-stones .is-banked, .mi-stones .is-complete { border-color: var(--go); } .mi-stones .is-stopped { border-color: var(--stop); }
 .mi-stones .is-planning, .mi-stones .is-running, .mi-stones .is-awaiting_plan, .mi-stones .is-awaiting_merge { border-color: var(--lamp); }
 .goal .mi-used { grid-column: 1 / -1; color: var(--soft); font-size: 13px; }
-@media (max-width: 640px) { .mi-limits { grid-template-columns: 1fr 1fr; } .mi-limits small { grid-column: 1 / -1; } .mi-panel { grid-template-columns: 1fr; } .mi-panel .confirm { justify-content: start; } }
+.mi-limits > small { grid-column: 1 / -1; } .mi-limits .wide { grid-column: 1 / -1; max-width: 420px; } .mi-limits .wide input { max-width: 120px; }
+.mi-final { display: block; margin-top: 6px; }
+@media (max-width: 640px) { .mi-limits { grid-template-columns: 1fr 1fr; } .mi-panel { grid-template-columns: 1fr; } .mi-panel .confirm { justify-content: start; } }

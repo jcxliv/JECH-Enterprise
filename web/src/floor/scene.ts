@@ -3,11 +3,12 @@ import { autoDetectRenderer, Container, Sprite, type Renderer } from "pixi.js";
 import type { AgentState } from "../../../server/core/types.ts";
 import type { Progress } from "../../../server/game/types.ts";
 import { onLooks } from "../game/looks.ts";
-import { fit } from "./font.ts";
-import { battery, beacon, boards, bookcase, cat, changing, decor, doorSign, nameSign, rewardOf, screenLight, stringLights, tank, thing, tray, trophyCase, type Thing } from "./furniture.ts";
+import { fit, plain, textWidth } from "./font.ts";
+import { battery, beacon, boards, bookcase, cat, changing, decor, doorSign, elevator, nameSign, readingLamp, rewardOf, screenLight, stringLights, tank, thing, tray, trophyCase, type Thing } from "./furniture.ts";
 import { layouts } from "./layout.ts";
 import { Person } from "./people.ts";
 import { Pix } from "./pix.ts";
+import { Seats } from "./seats.ts";
 import { texture } from "./texture.ts";
 import { paintLight, paintRooms, phaseOf, wallStrip, wallTone } from "./rooms.ts";
 
@@ -17,6 +18,8 @@ import { paintLight, paintRooms, phaseOf, wallStrip, wallTone } from "./rooms.ts
 export interface SceneData {
   agents: AgentState[]; power: number | null; paused: boolean; finished: number; waiting: number;
   name?: string; who?: string | null; progress?: Progress;
+  /** People hired since the owner last looked at the floor. They walk in and are welcomed. */
+  hires?: string[];
 }
 export interface FloorScene {
   update(d: SceneData): void;
@@ -106,7 +109,7 @@ export async function createScene(host: HTMLElement, kind: keyof typeof layouts,
   const repaint = () => {
     const phase = phaseOf(now.getHours()), evening = phase !== "day";
     // A desk lamp is on only while its owner is working there.
-    const lit = [...people.values()].filter((p) => p.working).map((p) => ({ x: p.home.x, y: p.home.y + 2, r: 34 }));
+    const lit = [...people.values()].flatMap((p) => (p.station ? [{ x: p.station.x, y: p.station.y + 2, r: p.station === layout.reading ? 44 : 34 }] : []));
     // The power meter, and the lamp over the papers when something waits, give their own light.
     lit.push({ x: layout.battery.x, y: layout.battery.y - 24, r: 44 });
     if (data.waiting) lit.push({ x: layout.beacon.x, y: layout.beacon.y + 6, r: 34 });
@@ -120,19 +123,30 @@ export async function createScene(host: HTMLElement, kind: keyof typeof layouts,
       ground.c.drawImage(p.canvas, 0, 0); groundSprite.texture.source.update();
     }
     if (lk !== lightKey) { lightKey = lk; dirty = true; paintLight(light, layout, phase, data.paused, lit); renderer.background.color = wallTone(phase, data.paused); lightSprite.texture.source.update(); }
-    for (const p of people.values()) { const c = p.working ? SCREEN[p.state.activity] : undefined; slot(`screen${p.state.name}`, c ?? "", () => (c ? screenLight(c) : null), p.home.x, p.home.y + 9, p.home.y + 9.1); }
+    for (const p of people.values()) { const at = p.station?.seat === "desk" ? p.station : null, c = at ? SCREEN[p.state.activity] : undefined; slot(`screen${p.state.name}`, c ? `${c}${at!.x}` : "", () => (c ? screenLight(c) : null), at?.x ?? 0, (at?.y ?? 0) + 9, (at?.y ?? 0) + 9.1); }
+    const reading = [...people.values()].some((p) => p.station === layout.reading), lamp = layout.things.find((t) => t.id === "readlamp")!;
+    slot("readlamp", String(reading), () => readingLamp(reading), lamp.x, lamp.y);
     for (const [i, d] of layout.decor.entries()) slot(`decor${i}`, d.id === "clock" ? `${now.getHours()}:${now.getMinutes()}` : "", () => decor(d.id, now), d.x, d.y, (d.y > room.y ? room.y + room.wall : 0) + 0.1);
     layout.rooms.forEach((r) => { if (r.id === "open") slot("lights", `${has("lights")}${evening && !data.paused}`, () => (has("lights") ? stringLights(r.w, evening && !data.paused) : null), r.x, r.y + 2, r.y + r.wall + 0.2); });
   };
   const widths = new Map<string, number>();
-  const thingWidth = (id: string) => { let w = widths.get(id); if (!w) widths.set(id, (w = changing.has(id) ? 34 : thing(id).pix.canvas.width - 4)); return w; };
+  const thingWidth = (id: string) => { let w = widths.get(id); if (!w) widths.set(id, (w = id === "readlamp" ? 16 : changing.has(id) ? 34 : thing(id).pix.canvas.width - 4)); return w; };
 
   const beaconOff = texture(beacon(false).pix), beaconOn = texture(beacon(true).pix);
   const lampSprite = new Sprite(beaconOff);
   lampSprite.position.set(layout.beacon.x - 10, layout.beacon.y - 10); lampSprite.zIndex = layout.beacon.y + 14;
   stuff.addChild(lampSprite);
 
-  const people = new Map<string, Person>();
+  const people = new Map<string, Person>(), seats = new Seats(layout);
+  let first = true, welcome = 0;
+  const arrive = (a: AgentState, i: number, enter: number | null, isNew: boolean) => {
+    const p = new Person(a, layout, i, seats.for(a), enter, isNew);
+    people.set(a.name, p); stuff.addChild(p.body); over.addChild(p.tag, p.bubble);
+  };
+  const remove = (name: string) => {
+    people.get(name)!.destroy(); people.delete(name); dirty = true;
+    slot(`screen${name}`, "", () => null, 0, 0);
+  };
   const speck = texture(new Pix(1, 1).box(0, 0, 1, 1, "#ffffff"));
   const bits: { s: Sprite; vx: number; vy: number; life: number }[] = [];
   const burst = (x: number, y: number, n: number, speed: number, life: number) => {
@@ -164,14 +178,18 @@ export async function createScene(host: HTMLElement, kind: keyof typeof layouts,
     const still = motion.matches, minute = new Date();
     if (minute.getMinutes() !== now.getMinutes() || minute.getHours() !== now.getHours()) { now = minute; repaint(); }
     if (party && clock > party) { party = 0; for (const p of people.values()) p.send(null, still); }
+    if (welcome && clock > welcome) { welcome = 0; slot("welcome", "", () => null, 0, 0); }
     let desks = false;
     for (const p of people.values()) {
-      const was = p.working;
+      const was = p.station;
       if (p.tick(dt, clock, still, data.paused, data.who === p.state.name)) dirty = true;
-      if (p.working !== was) desks = true;
+      if (p.station !== was) desks = true;
       if (p.moved) { p.moved = false; place(p.state.name, ((p.x + margin) / (W + margin * 2)) * 100, (p.y / H) * 100); }
     }
+    for (const [name, p] of people) if (p.gone) remove(name);
     if (desks) repaint();
+    const open = [...people.values()].some((p) => p.atLift);
+    slot("lift", String(open), () => elevator(open), layout.lift.x, room.y + room.wall - 1, room.y + room.wall + 0.1);
     const on = data.waiting > 0 && (still || Math.floor(clock * 1.6) % 2 === 0), face = on ? beaconOn : beaconOff;
     if (lampSprite.texture !== face) { lampSprite.texture = face; dirty = true; }
     if (has("tank")) { const f = still ? 5 : Math.floor(clock * 1.5) % 40, t = layout.things.find((x) => x.id === "tank")!; slot("tank", `${f}/${data.progress!.merged.goals}`, () => tank(data.progress!.merged.goals, f), t.x, t.y); }
@@ -200,23 +218,36 @@ export async function createScene(host: HTMLElement, kind: keyof typeof layouts,
     update(d) {
       data = d;
       const jump = motion.matches || document.hidden;
+      const here = new Set(d.agents.map((a) => a.name)), fresh: string[] = [];
+      for (const [name, p] of people) if (!here.has(name) && !p.leaving) { seats.leave(name); p.leave(jump); if (jump) remove(name); }
+      for (const a of d.agents) seats.release(a);
+      let coming = 0;
       d.agents.forEach((a, i) => {
-        let p = people.get(a.name);
-        if (!p) { p = new Person(a, layout, i); people.set(a.name, p); stuff.addChild(p.body); over.addChild(p.tag, p.bubble); }
-        else p.update(a, jump);
+        const p = people.get(a.name), isNew = !!d.hires?.includes(a.name);
+        if (p) p.update(a, seats.for(a), jump);
+        // Whoever is here when the floor opens is simply here. Later arrivals come in by the elevator.
+        else arrive(a, i, jump || (first && !isNew) ? null : 0.6 + coming++ * 0.9, isNew);
+        if (!p && isNew) fresh.push(a.name);
       });
+      first = false;
+      if (fresh.length) {
+        welcome = clock + 7;
+        const text = `Welcome ${fresh.length === 1 ? plain(fresh[0]!) : "aboard"}`, shown = fit(text, 96), w = Math.ceil(textWidth(shown) / 2) * 2 + 14;
+        slot("welcome", text, () => nameSign(shown, w, true), layout.lift.x + 22 + w / 2, layout.corridor - 34, 0, over);
+        if (!motion.matches) burst(layout.lift.x + 10, layout.corridor - 24, 16, 38, 2);
+      }
       refresh(); repaint(); dirty = true;
     },
     celebrate() {
       party = clock + 6.5;
-      for (const p of people.values()) if (p.state.activity === "idle") p.send(layout.party[p.state.name] ?? null, motion.matches || document.hidden);
+      for (const p of people.values()) if (p.state.activity === "idle" && !p.leaving) p.send(layout.party[p.state.name], motion.matches || document.hidden);
       if (!motion.matches) { for (const at of [0.25, 0.45, 0.65]) burst(W * at, layout.corridor - 6, 36, 75, 4); }
     },
     finished(name) {
       const p = people.get(name);
       if (!p) return;
       p.cheer(clock);
-      if (!motion.matches) burst(p.home.x, p.home.y - 26, 12, 34, 1.4);
+      if (!motion.matches) burst(p.x, p.y - 26, 12, 34, 1.4);
     },
     destroy() {
       clearTimeout(timer); observer.disconnect(); forget(); document.removeEventListener("visibilitychange", wake);

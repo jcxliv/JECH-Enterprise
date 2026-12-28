@@ -98,6 +98,11 @@ export function write(p: Pix, x: number, y: number, text: string, color: string)
     x += glyph(ch)[0]!.length + 1;
   }
 }
+const near: Record<string, string> = { "ß": "ss", "ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "æ": "ae", "Æ": "Ae", "œ": "oe", "Œ": "Oe", "đ": "d", "Đ": "D", "ı": "i", "ð": "d", "þ": "th" };
+/** The nearest letters we have drawn, so José reads as Jose instead of Jos?. */
+export const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").replace(/./gu, (ch) => near[ch] ?? ch);
+/** Whether every letter is one of ours. */
+export const drawn = (text: string) => [...text].every((ch) => ch === " " || glyphs.has(ch));
 /** Shorten text to fit a sign. */
 export function fit(text: string, width: number): string {
   if (textWidth(text) <= width) return text;
