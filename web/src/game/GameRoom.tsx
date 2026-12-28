@@ -5,7 +5,7 @@ import { Wardrobe } from "./Wardrobe.tsx";
 import { XpBar } from "./XpBar.tsx";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const did = { manager: (n: number) => `${plural(n, "goal")} merged`, builder: (n: number) => `${plural(n, "task")} built and merged`, reviewer: (n: number) => `${plural(n, "merged task")} reviewed` };
+const did = { manager: (n: number) => `${plural(n, "goal")} merged`, builder: (n: number) => `${plural(n, "task")} built and merged`, reviewer: (n: number) => `${plural(n, "merged task")} reviewed`, adviser: (n: number) => `${plural(n, "merged goal")} advised on` };
 
 export function GameRoom({ s }: { s: OpenState }) {
   const { floor, pending, agents, trophies, rewards, merged } = s.progress, main = s.floor.main_branch;

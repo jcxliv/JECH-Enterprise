@@ -3,7 +3,7 @@ import { Portrait } from "../game/Portrait.tsx";
 import { XpBar } from "../game/XpBar.tsx";
 
 const doing: Record<AgentState["activity"], string> = { idle: "Free", thinking: "Thinking", reading: "Reading", writing: "Writing", running: "Running", meeting: "In a meeting", reviewing: "Reviewing", waiting: "Waiting" };
-const roleName = { manager: "Floor manager", builder: "Builder", reviewer: "Reviewer" };
+const roleName = { manager: "Floor manager", builder: "Builder", reviewer: "Reviewer", adviser: "Adviser" };
 export const nowDoing = (a: AgentState, task?: TaskRow) => `${doing[a.activity]}${a.detail ? `: ${a.detail}` : task ? `: ${task.title}` : ""}`;
 
 export function Agent({ a, on, pick, task, progress }: { a: AgentState; on: boolean; pick: () => void; task?: TaskRow; progress?: Progress }) {

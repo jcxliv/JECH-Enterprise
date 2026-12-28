@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { homedir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { Floor, type FloorDeps } from "./core/floor.ts";
+import { Company } from "./core/company.ts";
 import { Repo } from "./core/git.ts";
 import type { FloorRow, MissionRow, Mode } from "./core/types.ts";
 import { progress } from "./game/progress.ts";
@@ -16,6 +17,7 @@ export class App {
   private floor?: Floor;
   private problem = "";
   private readonly project: ProjectRoom;
+  private readonly company: Company;
   private readonly streams = new Set<ServerResponse>();
   private timer?: NodeJS.Timeout;
   private http?: Server;
@@ -26,6 +28,7 @@ export class App {
   constructor(deps: FloorDeps, key: string, webRoot: string) {
     this.deps = deps; this.key = key; this.webRoot = webRoot;
     this.project = new ProjectRoom(deps.store);
+    this.company = new Company(deps.store);
     deps.store.onChange = () => { this.timer ??= setTimeout(() => { this.timer = undefined; this.push(); }, 120); };
   }
 
@@ -58,7 +61,8 @@ export class App {
     const goal = store.lastGoal(row.id) ?? null, mission = store.activeMission(row.id) ?? null;
     return {
       floor: row, sandboxed: this.deps.sandboxed, problem: this.problem, goal, mission: mission && this.missionView(mission), lastMission: store.lastMission(row.id) ?? null, progress: progress(store, row.id),
-      finishedTasks: store.finishedTasks(row.id),
+      finishedTasks: store.finishedTasks(row.id), staff: this.company.view(row, this.floor), advice: store.advice(row.id, 30),
+      floors: store.floors().map((f) => ({ id: f.id, name: f.name })),
       tasks: goal ? store.tasks(goal.id) : [], approvals: store.pending(row.id),
       agents: this.floor?.agents ?? [], usage: this.floor?.usage ?? { status: "unknown" }, events: store.events(row.id),
     };
@@ -141,6 +145,9 @@ export class App {
     else if (path === "floor/leave") await this.leaveFloor();
     else if (path === "floor/settings") this.changeSettings(body);
     else if (/^goals\/\d+\/undo$/.test(path)) await floor().undoGoal(Number(path.split("/")[1]));
+    else if (path === "floor/brief") floor().setBrief(text("text"));
+    else if (path === "floor/brief/draft") floor().draftBrief();
+    else if (path === "staff" || path.startsWith("staff/")) this.staff(path.split("/").slice(1), body, floor());
     else if (path.startsWith("project/")) {
       const answer = await this.project.post(path.slice(8), body, floor());
       this.push();
@@ -148,7 +155,7 @@ export class App {
     }
     else if (path === "floor/pause") floor().setPaused(body.paused === true);
     else if (path === "goal") await floor().startGoal(text("text"), body.mode === "supervised" ? "supervised" : "milestone");
-    else if (path === "mission") await floor().startMission({ text: text("text"), finish: text("finish"), mode: text("mode") as Mode, maxHours: Number(body.maxHours), maxTasks: Number(body.maxTasks) });
+    else if (path === "mission") await floor().startMission({ text: text("text"), finish: text("finish"), mode: text("mode") as Mode, maxHours: Number(body.maxHours), maxTasks: Number(body.maxTasks), maxContractors: Number(body.maxContractors ?? 0) });
     else if (path === "goal/stop") await floor().stopGoal();
     else if (/^approvals\/\d+$/.test(path)) await floor().answer(Number(path.split("/")[1]), body.ok === true, text("text"));
     else return this.json(res, 404, { error: "not found" });
@@ -167,6 +174,21 @@ export class App {
     if (known) return this.reopen(known.id, { ...(f.name ? { name: f.name } : {}), test_command: f.test, setup_command: f.setup, model: f.model });
     const row = this.deps.store.addFloor({ name: f.name || repo.path.split("/").pop()!, repo: repo.path, main_branch: repo.main, test_command: f.test, setup_command: f.setup, model: f.model });
     await this.open(row);
+  }
+  private staff([id, action]: string[], body: Record<string, unknown>, floor: Floor): void {
+    const row = this.deps.store.floor(floor.id);
+    if (id === undefined) { this.company.hire(row, body); floor.staffMoved(); return; }
+    const e = this.deps.store.employee(Number(id));
+    const still = () => { if (floor.isWorking(e.name)) throw new Error(`${e.name} is working right now; try again when they are done`); };
+    if (action === undefined) this.company.edit(e, body);
+    else if (action === "rest") { still(); this.company.rest(e, body.resting === true); }
+    else if (action === "leave") { still(); this.company.letGo(e, row); }
+    else if (action === "keep") this.company.keep(e, row);
+    else if (action === "floor") { still(); this.company.assign(e, Number(body.floorId), body.on === true); }
+    else if (action === "notes") this.company.setNotes(e, row.id, String(body.text ?? ""));
+    else if (action === "ask") floor.askAdviser(e.id, String(body.question ?? ""));
+    else throw new Error("unknown request");
+    floor.staffMoved();
   }
   private changeSettings(body: Record<string, unknown>): void {
     const row = this.deps.store.activeFloor();

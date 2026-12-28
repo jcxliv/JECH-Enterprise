@@ -1,4 +1,30 @@
-export type Role = "manager" | "builder" | "reviewer";
+export type Role = "manager" | "builder" | "reviewer" | "adviser";
+
+/** Makers change files in their own work folder. Advisers only read and report. */
+export type Access = "maker" | "adviser";
+/** When an adviser is called without anyone asking. */
+export type Runs = "asked" | "milestone" | "finish";
+export interface Employee {
+  id: number; name: string; title: string; brief: string; access: Access; runs: Runs;
+  kind: "full" | "contract"; status: "proposed" | "active" | "resting" | "left"; preset: string | null;
+  /** For contractors: why they were brought in, and for which goal. */
+  why: string; goal_id: number | null; created_at: number; left_at: number | null;
+}
+/** A person as the owner sees them: their job, where they work, and their record. */
+export interface StaffView extends Employee {
+  floors: number[]; working: boolean;
+  /** What they learned about the project that is open now. */
+  notes: string;
+  xp: number; level: number; from: number; to: number;
+  /** Merged tasks for makers, merged goals they advised on for advisers. */
+  count: number;
+}
+export interface Finding { level: "high" | "medium" | "low"; what: string; where: string }
+export type AdviceTrigger = "start" | "milestone" | "finish" | "task" | "manager" | "owner";
+export interface Advice {
+  id: number; floor_id: number; goal_id: number | null; mission_id: number | null; task_id: number | null; employee_id: number;
+  trigger: AdviceTrigger; question: string; status: "running" | "done" | "failed"; summary: string; findings: Finding[]; created_at: number;
+}
 
 export type TaskStatus =
   | "proposed" | "ready" | "building" | "testing" | "reviewing"
@@ -14,13 +40,15 @@ export type GoalStatus =
 export type Mode = "supervised" | "milestone" | "autopilot";
 export type MissionStatus = "running" | "wrapping" | "awaiting_merge" | "complete" | "stopped";
 
-export type ApprovalKind = "plan" | "task" | "command" | "question" | "blocked" | "merge";
+export type ApprovalKind = "plan" | "task" | "hire" | "brief" | "command" | "question" | "blocked" | "merge";
 
 export interface FloorRow {
   id: number; name: string; repo: string; main_branch: string;
   test_command: string; setup_command: string; model: string;
   /** How to run the project for a look at it. Empty means: serve its files as a web page. */
   start_command: string;
+  /** What the project is for, approved by the owner. */
+  brief: string;
   paused: number; archived: number;
 }
 export interface GoalRow {
@@ -34,13 +62,17 @@ export interface GoalRow {
 }
 export interface MissionRow {
   id: number; floor_id: number; text: string; finish: string; mode: Mode; status: MissionStatus;
-  max_hours: number; max_tasks: number; created_at: number; ended_at: number | null; report: string;
+  max_hours: number; max_tasks: number;
+  /** Contractors the manager may bring in without asking. */
+  max_contractors: number; created_at: number; ended_at: number | null; report: string;
 }
 export interface TaskRow {
   id: number; goal_id: number; key: string; title: string; description: string;
   done_when: string; status: TaskStatus; attempts: number; worker: string | null;
   session_id: string | null; feedback: string | null; summary: string | null;
   test_changes: string; deps: string[]; done_at: number | null;
+  /** The specialist this was given to, and the advisers who look at it before the reviewer. */
+  assignee: string | null; check_with: string[];
 }
 export interface ApprovalRow {
   id: number; floor_id: number; goal_id: number | null; task_id: number | null;
@@ -55,10 +87,13 @@ export type Activity =
   | "idle" | "thinking" | "reading" | "writing" | "running" | "meeting" | "reviewing" | "waiting";
 export interface AgentState {
   name: string; role: Role; activity: Activity; detail: string; taskId: number | null;
+  /** For hired people. */
+  title?: string; hired?: "full" | "contract";
 }
 export interface UsageState {
   status: string; window?: string; usedPercent?: number; resetsAt?: number; pausedUntil?: number;
 }
 export interface PlannedTask {
   key: string; title: string; description: string; done_when: string; depends_on: string[];
+  assign_to?: string; check_with?: string[];
 }

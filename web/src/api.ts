@@ -1,14 +1,14 @@
-import type { AgentState, ApprovalRow, EventRow, FloorRow, GoalRow, MissionRow, Mode, TaskRow, UsageState } from "../../server/core/types.ts";
+import type { Advice, StaffView, AgentState, ApprovalRow, EventRow, FloorRow, GoalRow, MissionRow, Mode, TaskRow, UsageState } from "../../server/core/types.ts";
 import type { Progress } from "../../server/game/types.ts";
 
-export type { AgentState, ApprovalRow, EventRow, FloorRow, GoalRow, MissionRow, Mode, Progress, TaskRow, UsageState };
+export type { Advice, StaffView, AgentState, ApprovalRow, EventRow, FloorRow, GoalRow, MissionRow, Mode, Progress, TaskRow, UsageState };
 export type Mission = MissionRow & { milestones: { id: number; text: string; status: GoalRow["status"]; done: number; skipped: number; total: number }[] };
 export interface PastFloor { id: number; name: string; repo: string; level: number; merged: number }
 export type State =
   | { floor: null; sandboxed: boolean; problem: string; past: PastFloor[] }
   | {
       floor: FloorRow; sandboxed: boolean; problem: string; goal: GoalRow | null; mission: Mission | null; lastMission: MissionRow | null; progress: Progress; finishedTasks: number;
-      tasks: TaskRow[]; approvals: ApprovalRow[]; agents: AgentState[]; usage: UsageState; events: EventRow[];
+      tasks: TaskRow[]; approvals: ApprovalRow[]; agents: AgentState[]; usage: UsageState; events: EventRow[]; staff: StaffView[]; advice: Advice[]; floors: { id: number; name: string }[];
     };
 export type OpenState = Exclude<State, { floor: null }>;
 

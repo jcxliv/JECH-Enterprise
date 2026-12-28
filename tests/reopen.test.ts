@@ -75,7 +75,10 @@ test("floors split by the earlier version are joined again", (t) => {
   store.log(one, "You", "goal", "first");
   mkdirSync(join(process.env.HOME!, ".jech", "tests"), { recursive: true });
   const file = join(process.env.HOME!, ".jech", "tests", `split-${process.pid}.db`);
-  db.exec(`PRAGMA user_version = 1; VACUUM INTO '${file}'`);
+  // Take away what later versions added, to get a database as version 1 left it.
+  db.exec(`DROP TABLE employee_floors; DROP TABLE employees; DROP TABLE advice; ALTER TABLE floors DROP COLUMN brief;
+    ALTER TABLE missions DROP COLUMN max_contractors; ALTER TABLE tasks DROP COLUMN assignee; ALTER TABLE tasks DROP COLUMN check_with;
+    PRAGMA user_version = 1; VACUUM INTO '${file}'`);
   store.close();
   const joined = new Store(file);
   t.after(async () => { joined.close(); const { rmSync } = await import("node:fs"); for (const x of ["", "-wal", "-shm"]) rmSync(file + x, { force: true }); });

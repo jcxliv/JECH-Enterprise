@@ -30,7 +30,9 @@ export function validatePlan(raw: unknown): PlannedTask[] {
     };
     const deps = t.depends_on ?? [];
     if (!Array.isArray(deps) || deps.some((d) => typeof d !== "string")) throw new Error(`task ${i + 1}: depends_on must be a list of task keys`);
-    return { key: field("key"), title: field("title"), description: field("description"), done_when: field("done_when"), depends_on: [...new Set<string>(deps)] };
+    return { key: field("key"), title: field("title"), description: field("description"), done_when: field("done_when"), depends_on: [...new Set<string>(deps)],
+      ...(typeof t.assign_to === "string" && t.assign_to.trim() ? { assign_to: t.assign_to.trim() } : {}),
+      ...(Array.isArray(t.check_with) && t.check_with.length ? { check_with: [...new Set<string>(t.check_with.map((n: unknown) => String(n).trim()).filter(Boolean))] } : {}) };
   });
   const byKey = new Map(tasks.map((t) => [t.key, t]));
   if (byKey.size !== tasks.length) throw new Error("task keys must be unique");

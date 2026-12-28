@@ -6,22 +6,28 @@ import { Repo, WORK_BRANCH } from "./git.ts";
 import { decide } from "./policy.ts";
 import * as roles from "./roles.ts";
 import { toolFolders, type CommandRunner } from "./sandbox.ts";
+import { checkJob, contractorName, MAX_CONTRACTORS, MAX_WORKING } from "./staff.ts";
 import type { Store } from "./store.ts";
 import { validatePlan } from "./tasks.ts";
-import type { Activity, AgentState, ApprovalRow, FloorRow, GoalRow, MissionRow, Mode, Role, TaskRow, UsageState } from "./types.ts";
+import type { PlannedTask } from "./types.ts";
+import type { Activity, Advice, AdviceTrigger, AgentState, ApprovalRow, Employee, Finding, FloorRow, GoalRow, MissionRow, Mode, Role, TaskRow, UsageState } from "./types.ts";
 
 export const MAX_ATTEMPTS = 3;
 const MAX_QUESTIONS = 3;
 const MAX_RESTARTS = 2;
+const MAX_NOTES = 2500;
 const PAUSE_AT_PERCENT = 90;
 /** How long Autopilot waits for a reply to a question asked while the mission is being set up. */
 const FIRST_QUESTION_MS = 10 * 60_000;
 
 /** Who is calling a platform tool, and which run it belongs to. */
 export interface Caller {
-  floor: Floor; role: Role; name: string; folder: string; taskId: number | null; goalId: number;
+  floor: Floor; role: Role; name: string; folder: string; taskId: number | null;
+  /** Null for work outside a goal, such as advice the owner asked for. */
+  goalId: number | null;
   /** Set by the tools during a run. */
-  outcome: { finished?: string; reported?: string; review?: { approved: boolean; notes: string }; planned?: boolean };
+  outcome: { finished?: string; reported?: string; review?: { approved: boolean; notes: string }; planned?: boolean;
+    advice?: { summary: string; findings: Finding[] }; help?: Help; brief?: string; learned?: string };
   waiting: number;
 }
 export interface FloorDeps {
@@ -33,6 +39,10 @@ export interface FloorDeps {
   stuckAfterMs?: number;
   firstQuestionMs?: number;
 }
+
+interface Contract { title: string; brief: string; why: string }
+type Help = { to: string } | { contractor: Contract };
+type Named = { name: string; title: string; advice: Advice };
 
 class Stopped extends Error {}
 class UsageLimit extends Error {}
@@ -49,7 +59,8 @@ const describe = (tool: string, input: any): { activity: Activity; detail: strin
 
 export class Floor {
   readonly id: number;
-  readonly agents: AgentState[];
+  /** Everyone on the floor right now, core team first. */
+  agents: AgentState[] = [];
   usage: UsageState = { status: "unknown" };
   private readonly deps: FloorDeps;
   readonly repo: Repo;
@@ -60,6 +71,8 @@ export class Floor {
   private abort = new AbortController();
   private managerLine: Promise<unknown> = Promise.resolve();
   private mergeLine: Promise<unknown> = Promise.resolve();
+  private adviceLine: Promise<unknown> = Promise.resolve();
+  private wrapping = false;
   private resumeTimer?: NodeJS.Timeout;
   private closing = false;
   private advancing = false;
@@ -68,9 +81,22 @@ export class Floor {
 
   private constructor(id: number, repo: Repo, deps: FloorDeps) {
     this.id = id; this.repo = repo; this.deps = deps;
-    const agent = (name: string, role: Role): AgentState => ({ name, role, activity: "idle", detail: "", taskId: null });
-    this.agents = [agent(roles.MANAGER, "manager"), ...roles.BUILDERS.map((b) => agent(b, "builder")), agent(roles.REVIEWER, "reviewer")];
+    this.staffChanged();
   }
+
+  /** Match the people on the floor to who is hired. Anyone still here keeps doing what they were doing. */
+  staffChanged(): void {
+    const agent = (name: string, role: Role, e?: Employee): AgentState => ({
+      ...(this.agents.find((a) => a.name === name) ?? { name, activity: "idle", detail: "", taskId: null }), role,
+      ...(e ? { title: e.title, hired: e.kind } : {}),
+    });
+    this.agents = [agent(roles.MANAGER, "manager"), ...roles.BUILDERS.map((b) => agent(b, "builder")), agent(roles.REVIEWER, "reviewer"),
+      ...this.store.staff(this.id).filter((e) => e.status === "active").map((e) => agent(e.name, e.access === "maker" ? "builder" : "adviser", e))];
+    this.store.onChange();
+  }
+  /** After the owner hires, rests or moves someone, waiting work may need a new person. */
+  staffMoved(): void { this.staffChanged(); this.schedule(); }
+  isWorking(name: string): boolean { return this.busy.has(name) || (this.agent(name)?.activity ?? "idle") !== "idle"; }
 
   /** Open a floor and pick up whatever was in progress. */
   static async open(row: FloorRow, deps: FloorDeps): Promise<Floor> {
@@ -84,9 +110,10 @@ export class Floor {
   private folder(name: string) { return join(this.deps.workRoot, `floor-${this.id}-${name}`); }
   private branch(task: TaskRow) { return `jech/task-${task.id}`; }
   private log(actor: string, type: string, text: string, taskId: number | null = null) { this.store.log(this.id, actor, type, text, taskId); }
-  private agent(name: string) { return this.agents.find((a) => a.name === name)!; }
+  private agent(name: string) { return this.agents.find((a) => a.name === name); }
   private show(name: string, activity: Activity, detail = "", taskId?: number | null) {
-    Object.assign(this.agent(name), { activity, detail }, taskId === undefined ? {} : { taskId });
+    const a = this.agent(name);
+    if (a) Object.assign(a, { activity, detail }, taskId === undefined ? {} : { taskId });
     this.store.onChange();
   }
 
@@ -103,14 +130,16 @@ export class Floor {
   }
 
   /** Work toward something bigger, one milestone at a time. */
-  async startMission(m: { text: string; finish: string; mode: Mode; maxHours: number; maxTasks: number }): Promise<void> {
+  async startMission(m: { text: string; finish: string; mode: Mode; maxHours: number; maxTasks: number; maxContractors?: number }): Promise<void> {
     if (!m.text.trim()) throw new Error("describe the mission first");
     if (!m.finish.trim()) throw new Error("say how you will know the mission is finished; the team stops when that is true");
     if (!["supervised", "milestone", "autopilot"].includes(m.mode)) throw new Error("choose how much the team should ask you");
     if (!(m.maxHours >= 0.5 && m.maxHours <= 48)) throw new Error("the time limit must be between half an hour and 48 hours");
     if (!(Number.isInteger(m.maxTasks) && m.maxTasks >= 1 && m.maxTasks <= 60)) throw new Error("the task limit must be between 1 and 60");
+    const contractors = m.maxContractors ?? 0;
+    if (!(Number.isInteger(contractors) && contractors >= 0 && contractors <= 10)) throw new Error("the contractor limit must be between 0 and 10");
     this.assertFree();
-    const mission = this.store.addMission({ floor_id: this.id, text: m.text.trim(), finish: m.finish.trim(), mode: m.mode, max_hours: m.maxHours, max_tasks: m.maxTasks });
+    const mission = this.store.addMission({ floor_id: this.id, text: m.text.trim(), finish: m.finish.trim(), mode: m.mode, max_hours: m.maxHours, max_tasks: m.maxTasks, max_contractors: contractors });
     this.finishRefusals = 0;
     this.log("You", "mission", `${mission.text}\nFinished when: ${mission.finish}`);
     await this.freshWork(`mission-${mission.id}`);
@@ -130,7 +159,7 @@ export class Floor {
     if (!mission && !goal) return;
     const offered = mission?.status === "awaiting_merge";
     if (mission) this.store.updateMission(mission.id, { status: "wrapping" });
-    if (goal) this.store.updateGoal(goal.id, { status: "stopped" });
+    if (goal) { this.store.updateGoal(goal.id, { status: "stopped" }); this.store.dropProposed(goal.id); }
     await this.halt();
     for (const a of this.store.pending(this.id)) this.store.closeApproval(a.id, "expired");
     if (goal) {
@@ -138,6 +167,7 @@ export class Floor {
       for (const t of tasks) if (!["done", "cancelled"].includes(t.status)) this.store.moveTask(t.id, "cancelled");
       if (mission?.mode === "autopilot" && tasks.some((t) => t.status === "done")) this.store.updateGoal(goal.id, { status: "banked" });
       await this.clean(goal.id);
+      this.releaseContractors(goal.id);
     }
     if (!mission) { this.log("You", "goal", `Stopped the goal. Finished work stays on ${WORK_BRANCH}.`); return; }
     if (offered) {
@@ -168,6 +198,7 @@ export class Floor {
       if (ok) {
         this.approvePlan(a.goal_id!);
       } else if (text.trim()) {
+        this.store.dropProposed(a.goal_id!);
         this.store.updateGoal(a.goal_id!, { status: "planning" });
         this.background(this.plan(a.goal_id!, roles.replanPrompt(text)));
       } else await this.stopGoal();
@@ -180,9 +211,59 @@ export class Floor {
         this.store.moveTask(task.id, "ready", { attempts: 0, feedback, summary: null });
         this.schedule();
       } else { this.cancelWithDependents(a.task_id!); this.schedule(); }
+    } else if (a.kind === "brief") {
+      if (ok) this.setBrief(text.trim() || a.payload.text);
     } else if (a.kind === "merge") {
       if (text.trim()) await this.addFollowUp(a.goal_id!, text); else await this.stopGoal();
     }
+  }
+
+  setBrief(text: string): void {
+    if (text.length > 4000) throw new Error("keep the project brief under 4000 letters");
+    this.store.updateFloor(this.id, { brief: text.trim() });
+    this.log("You", "brief", text.trim() ? "Updated the project brief." : "Removed the project brief.");
+  }
+  /** Have the manager write a first version of the brief for the owner to correct. */
+  draftBrief(): void {
+    this.assertCanWork();
+    if (this.store.pending(this.id).some((a) => a.kind === "brief") || this.drafting) throw new Error("a draft is already on its way");
+    this.drafting = true;
+    const work = this.managerLine.then(async () => {
+      const folder = this.folder("brief");
+      await this.repo.addWorktree(folder, null, this.repo.main);
+      try {
+        const run = await this.turn({ role: "manager", name: roles.MANAGER, folder, taskId: null, goalId: null },
+          { prompt: roles.draftBriefPrompt, instructions: roles.managerInstructions(this.row, this.team(null)) }, () => {}, "reading");
+        if (!run.outcome.brief) throw new Error("The manager did not write a brief. You can write it yourself or try again.");
+        this.store.addApproval({ floor_id: this.id, kind: "brief", actor: roles.MANAGER, payload: { text: run.outcome.brief } });
+      } finally { this.show(roles.MANAGER, "idle", "", null); await this.tidy(this.repo.removeWorktree(folder)); }
+    }).finally(() => { this.drafting = false; });
+    this.managerLine = work.catch(() => {});
+    this.background(work.catch((err) => { throw err instanceof UsageLimit ? new Error("Your Claude plan is at its limit, so the brief was not written. Try again after it resets.") : err; }));
+  }
+  private drafting = false;
+
+  /** Ask an adviser something directly. The answer shows up with the other advice. */
+  askAdviser(employeeId: number, question: string): void {
+    this.assertCanWork();
+    const e = this.advisers().find((x) => x.id === employeeId);
+    if (!e) throw new Error("only an adviser who works on this floor can answer");
+    if (question.length > 2000) throw new Error("keep the question under 2000 letters");
+    if (this.asking.has(e.id)) throw new Error(`${e.name} is still working on your last question`);
+    this.asking.add(e.id);
+    const folder = this.folder(`ask-${e.id}`);
+    this.background((async () => {
+      await this.repo.removeWorktree(folder);
+      await this.repo.addWorktree(folder, null, this.repo.main);
+      try { await this.consult(e, "owner", roles.ownerQuestion(question.trim()), { folder, goalId: null, taskId: null }, question.trim()); }
+      catch (err) { if (err instanceof UsageLimit) throw new Error(`Your Claude plan is at its limit, so ${e.name} could not answer. Ask again after it resets.`); throw err; }
+      finally { await this.tidy(this.repo.removeWorktree(folder)); }
+    })().finally(() => this.asking.delete(e.id)));
+  }
+  private readonly asking = new Set<number>();
+  private assertCanWork(): void {
+    if (this.row.paused) throw new Error("resume the floor first");
+    if ((this.usage.pausedUntil ?? 0) > Date.now()) throw new Error("your Claude plan is at its limit; try again after it resets");
   }
 
   async taskDiff(taskId: number): Promise<string> {
@@ -221,22 +302,43 @@ export class Floor {
       { name: "approve", description: "Used by the platform to decide permission requests.",
         inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" } }, required: ["tool_name"] },
         run: (i, c) => c.floor.permission(c, i.tool_name, i.input ?? {}) },
-      { name: "propose_plan", description: "Send the owner a plan to approve.", allowed: (c) => c.role === "manager",
+      { name: "propose_plan", description: "Send the owner a plan to approve.", allowed: (c) => c.role === "manager" && c.goalId !== null,
         inputSchema: object({ summary: text("One or two sentences on the approach"), tasks: { type: "array", items: object({
           key: text("Short unique name, e.g. login-form"), title: text("A few words"), description: text("What to do, with files and decisions"),
-          done_when: text("Checkable finish condition"), depends_on: { type: "array", items: { type: "string" }, description: "Keys of tasks that must finish first" } }) },
-          milestone: text("In a mission: a short name for this milestone") }, ["milestone"]),
+          done_when: text("Checkable finish condition"), depends_on: { type: "array", items: { type: "string" }, description: "Keys of tasks that must finish first" },
+          assign_to: text("A specialist's name, or a contractor's title from this plan. Leave out for the usual builders"),
+          check_with: { type: "array", items: { type: "string" }, description: "Advisers who should look at this change before the review" } }, ["assign_to", "check_with"]) },
+          milestone: text("In a mission: a short name for this milestone"),
+          contractors: { type: "array", description: "Only for a skill nobody here has", items: object({ title: text("Their specialty, e.g. Database expert"), brief: text("What they should know and care about, in 2 to 5 sentences"), why: text("Why nobody here can do it") }) } }, ["milestone", "contractors"]),
         run: (i, c) => c.floor.proposePlan(c, i) },
-      { name: "finish_mission", description: "Say the mission's finish condition is fully met. The platform will check.", allowed: (c) => c.role === "manager" && c.floor.store.goal(c.goalId).mission_id !== null,
+      { name: "finish_mission", description: "Say the mission's finish condition is fully met. The platform will check.", allowed: (c) => c.role === "manager" && c.goalId !== null && c.floor.store.goal(c.goalId).mission_id !== null,
         inputSchema: object({ evidence: text("How each part of the finish condition is met, with files and tests") }),
-        run: (i, c) => { if (c.floor.store.goal(c.goalId).status !== "planning") throw new Error("the current milestone is not over yet"); c.outcome.finished = String(i.evidence ?? "").trim() || "No evidence given."; return "Received. The platform will check it. End your turn."; } },
-      { name: "ask_owner", description: "Ask the owner a question and wait for the answer.", allowed: (c) => c.role !== "reviewer",
+        run: (i, c) => { if (c.floor.store.goal(c.goalId!).status !== "planning") throw new Error("the current milestone is not over yet"); c.outcome.finished = String(i.evidence ?? "").trim() || "No evidence given."; return "Received. The platform will check it. End your turn."; } },
+      { name: "ask_owner", description: "Ask the owner a question and wait for the answer.", allowed: (c) => (c.role === "manager" || c.role === "builder") && c.goalId !== null,
         inputSchema: object({ question: text("One clear question") }), run: (i, c) => c.floor.askOwner(c, String(i.question ?? "")) },
       { name: "ask_manager", description: "Ask the floor manager a question about your task.", allowed: (c) => c.role === "builder",
         inputSchema: object({ question: text("One clear question") }), run: (i, c) => c.floor.askManager(c, String(i.question ?? "")) },
       { name: "report_done", description: "Say your task is complete so it can be tested and reviewed.", allowed: (c) => c.role === "builder",
-        inputSchema: object({ summary: text("What changed and what the next builder should know") }),
-        run: (i, c) => { c.outcome.reported = String(i.summary ?? "").trim() || "No summary given."; return "Received. The platform will now test it. End your turn."; } },
+        inputSchema: object({ summary: text("What changed and what the next builder should know"), learned: text("One lasting fact about this project worth remembering, if there is one") }, ["learned"]),
+        run: (i, c) => { c.outcome.learned = String(i.learned ?? "").trim(); c.outcome.reported = String(i.summary ?? "").trim() || "No summary given."; return "Received. The platform will now test it. End your turn."; } },
+      { name: "ask_adviser", description: "Ask an adviser for an opinion on the project or your plan, and wait for it.", allowed: (c) => c.role === "manager" && c.goalId !== null && c.floor.advisers().length > 0,
+        inputSchema: object({ name: text("The adviser's name"), question: text("What you want to know") }), run: (i, c) => c.floor.managerAsksAdviser(c, String(i.name ?? ""), String(i.question ?? "")) },
+      { name: "get_help", description: "Give a task that keeps failing to someone else.", allowed: (c) => c.role === "manager" && c.goalId !== null && c.floor.helping,
+        inputSchema: object({ to: text("Name of a specialist on this floor"), contractor: object({ title: text("Their specialty"), brief: text("What they should know and care about, in 2 to 5 sentences"), why: text("Why nobody here can do it") }) }, ["to", "contractor"]),
+        run: (i, c) => c.floor.chooseHelp(c, i) },
+      { name: "propose_brief", description: "Send the owner your draft of the project brief.", allowed: (c) => c.role === "manager" && c.goalId === null,
+        inputSchema: object({ text: text("The brief") }), run: (i, c) => { c.outcome.brief = String(i.text ?? "").trim().slice(0, 4000); if (!c.outcome.brief) throw new Error("the brief is empty"); return "Received. End your turn."; } },
+      { name: "give_advice", description: "Give your opinion. Call it once.", allowed: (c) => c.role === "adviser",
+        inputSchema: object({ summary: text("Your overall view, in one to three sentences"), findings: { type: "array", items: object({ level: { type: "string", enum: ["high", "medium", "low"] }, what: text("What is wrong, why it matters and the fix"), where: text("File, and line if useful") }) },
+          learned: text("One lasting fact about this project worth remembering, if there is one") }, ["learned"]),
+        run: (i, c) => {
+          const summary = String(i.summary ?? "").trim();
+          if (!summary) throw new Error("give a short summary of your view");
+          const findings = (Array.isArray(i.findings) ? i.findings : []).slice(0, 5).map((f: any): Finding => ({ level: ["high", "medium"].includes(f?.level) ? f.level : "low", what: String(f?.what ?? "").trim().slice(0, 1200), where: String(f?.where ?? "").trim().slice(0, 200) })).filter((f: Finding) => f.what);
+          c.outcome.advice = { summary: summary.slice(0, 1500), findings };
+          c.outcome.learned = String(i.learned ?? "").trim();
+          return "Received. End your turn.";
+        } },
       { name: "review", description: "Give your decision on the change.", allowed: (c) => c.role === "reviewer",
         inputSchema: object({ approved: { type: "boolean" }, notes: text("What must change, or why it is good") }),
         run: (i, c) => { c.outcome.review = { approved: i.approved === true, notes: String(i.notes ?? "") }; return "Received. End your turn."; } },
@@ -247,6 +349,7 @@ export class Floor {
     const decision = decide(c.role, c.folder, tool, input);
     if (decision === "allow") return { behavior: "allow", updatedInput: input };
     if (decision !== "ask") return { behavior: "deny", message: decision.deny };
+    if (c.goalId === null) return { behavior: "deny", message: "That is not available here." };
     if (this.store.goal(c.goalId).mode === "autopilot") {
       this.log("Platform", "refused", `${c.name} wanted to use ${tool}: ${String(input?.command ?? JSON.stringify(input)).slice(0, 500)}`, c.taskId);
       return { behavior: "deny", message: "The owner is away, so this is refused. Do it another way inside your folder, or leave it out and say so in your summary." };
@@ -256,7 +359,7 @@ export class Floor {
   }
 
   private proposePlan(c: Caller, input: any): string {
-    const goal = this.store.goal(c.goalId);
+    const goal = this.store.goal(c.goalId!);
     if (goal.status !== "planning") throw new Error("no plan is needed right now");
     const tasks = validatePlan(input.tasks);
     const summary = String(input.summary ?? "");
@@ -266,6 +369,7 @@ export class Floor {
       if (tasks.length > left) throw new Error(`only ${left} task${left === 1 ? " is" : "s are"} left in this mission; plan a smaller milestone`);
       this.store.updateGoal(goal.id, { text: String(input.milestone ?? "").trim().slice(0, 120) || summary.slice(0, 120) || goal.text });
     }
+    const contractors = this.staffPlan(goal, tasks, input.contractors);
     this.store.replacePlan(goal.id, tasks);
     this.store.updateGoal(goal.id, { status: "awaiting_plan", summary });
     c.outcome.planned = true;
@@ -274,9 +378,185 @@ export class Floor {
       this.approvePlan(goal.id);
       return "The plan is accepted and the builders are starting. End your turn.";
     }
-    this.store.addApproval({ floor_id: this.id, goal_id: goal.id, kind: "plan", actor: c.name, payload: { summary, count: tasks.length } });
+    this.store.addApproval({ floor_id: this.id, goal_id: goal.id, kind: "plan", actor: c.name, payload: { summary, count: tasks.length, contractors: contractors.map(({ name, title, brief, why }) => ({ name, title, brief, why })) } });
     this.log(c.name, "plan", `Proposed ${tasks.length} task${tasks.length === 1 ? "" : "s"}: ${summary}`);
     return "The owner has your plan. End your turn.";
+  }
+
+  /** Check who a plan gives work to, and set names aside for its contractors. Nobody starts before the plan is approved. */
+  private staffPlan(goal: GoalRow, tasks: PlannedTask[], raw: unknown): Employee[] {
+    const wanted = (Array.isArray(raw) ? raw : []).map((c: any): Contract => ({ ...checkJob(c), why: String(c?.why ?? "").trim().slice(0, 600) }));
+    const team = this.team(goal);
+    if (wanted.length > team.contractors) throw new Error(team.contractors ? `only ${team.contractors} contractor${team.contractors === 1 ? "" : "s"} can be added; plan with the people here` : "the owner has not allowed contractors for this mission; plan with the people here");
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    if (new Set(wanted.map((c) => c.title.toLowerCase())).size !== wanted.length) throw new Error("give each contractor a different title");
+    for (const t of tasks) {
+      if (t.assign_to !== undefined) {
+        if (roles.BUILDERS.some((b) => same(b, t.assign_to!))) delete t.assign_to;
+        else {
+          const maker = team.makers.find((e) => same(e.name, t.assign_to!) || same(e.title, t.assign_to!));
+          if (maker) t.assign_to = maker.name;
+          else if (!wanted.some((c) => same(c.title, t.assign_to!))) throw new Error(`task "${t.key}": nobody called "${t.assign_to}" can take tasks here`);
+        }
+      }
+      t.check_with = (t.check_with ?? []).slice(0, 2).map((n) => {
+        const adviser = team.advisers.find((e) => same(e.name, n) || same(e.title, n));
+        if (!adviser) throw new Error(`task "${t.key}": there is no adviser called "${n}"`);
+        return adviser.name;
+      });
+    }
+    for (const c of wanted) if (!tasks.some((t) => t.assign_to && same(t.assign_to, c.title))) throw new Error(`no task is assigned to the contractor "${c.title}"`);
+    this.store.dropProposed(goal.id);
+    return wanted.map((c) => {
+      const e = this.addContractor(goal.id, c, "proposed");
+      for (const t of tasks) if (t.assign_to && same(t.assign_to, c.title)) t.assign_to = e.name;
+      return e;
+    });
+  }
+  private addContractor(goalId: number, c: Contract, status: "proposed" | "active"): Employee {
+    const name = contractorName(this.store.employees().map((e) => e.name));
+    return this.store.addEmployee({ name, title: c.title, brief: c.brief, why: c.why, access: "maker", runs: "asked", kind: "contract", status, goal_id: goalId }, this.id);
+  }
+
+  /** Hired makers and advisers on this floor who are not resting. */
+  private makers(): Employee[] { return this.store.staff(this.id).filter((e) => e.status === "active" && e.access === "maker"); }
+  private advisers(): Employee[] { return this.store.staff(this.id).filter((e) => e.status === "active" && e.access === "adviser"); }
+  private team(goal: GoalRow | null): roles.Team {
+    return { makers: this.makers().filter((e) => e.kind === "full" || e.goal_id === goal?.id), advisers: this.advisers(), contractors: goal ? this.contractorsLeft(goal) : 0 };
+  }
+  /** How many more contractors this goal may bring in. On Autopilot only what the owner allowed in advance. */
+  private contractorsLeft(goal: GoalRow): number {
+    const hired = (g: GoalRow) => this.store.contractors(g.id).filter((e) => e.status !== "proposed").length;
+    const here = MAX_CONTRACTORS - hired(goal);
+    if (goal.mode !== "autopilot") return Math.max(0, here);
+    const m = this.store.mission(goal.mission_id!);
+    return Math.max(0, Math.min(here, m.max_contractors - this.store.missionGoals(m.id).reduce((n, g) => n + hired(g), 0)));
+  }
+  /** Contractors go home when they have nothing left to do on their goal. */
+  private releaseContractors(goalId: number): void {
+    const open = this.store.tasks(goalId).filter((t) => !["done", "cancelled"].includes(t.status));
+    let changed = false;
+    for (const e of this.store.contractors(goalId)) {
+      if (e.kind !== "contract" || e.status !== "active" || this.busy.has(e.name) || open.some((t) => t.assignee === e.name)) continue;
+      this.store.updateEmployee(e.id, { status: "left", left_at: Date.now() });
+      this.log(e.name, "left", `${e.title}. Their contract is over.`);
+      changed = true;
+    }
+    if (changed) this.staffChanged();
+  }
+
+  // ---- Advice ----
+
+  /** Run one adviser. Advice informs people and never decides anything. */
+  private consult(e: Employee, trigger: AdviceTrigger, prompt: string, at: { folder: string; goalId: number | null; taskId: number | null }, question = ""): Promise<Advice | null> {
+    const mission = at.goalId === null ? null : this.store.goal(at.goalId).mission_id;
+    const id = this.store.addAdvice({ floor_id: this.id, goal_id: at.goalId, mission_id: mission, task_id: at.taskId, employee_id: e.id, trigger, question });
+    const work = this.adviceLine.then(async () => {
+      const who = { role: "adviser" as const, name: e.name, ...at };
+      const instructions = roles.adviserInstructions(this.row, e, this.store.notes(e.id, this.id));
+      try {
+        let session: string | undefined;
+        let run = await this.turn(who, { prompt, instructions }, (s) => { session = s; }, "reviewing");
+        if (!run.outcome.advice) run = await this.turn(who, { prompt: "Call give_advice now with your opinion.", instructions, resume: session }, () => {}, "reviewing");
+        const advice = run.outcome.advice;
+        this.store.closeAdvice(id, advice ? { status: "done", ...advice } : { status: "failed", summary: "No opinion was given.", findings: [] });
+        this.remember(e, run.outcome.learned);
+        this.log(e.name, "advised", advice ? roles.adviceText(this.store.advice(this.id, 50).find((a) => a.id === id)!) : "Gave no opinion.", at.taskId);
+        return advice ? this.store.advice(this.id, 50).find((a) => a.id === id)! : null;
+      } catch (err) {
+        this.store.closeAdvice(id, { status: "failed", summary: err instanceof Stopped ? "Stopped before finishing." : err instanceof UsageLimit ? "Your Claude plan was at its limit." : "Something went wrong.", findings: [] });
+        throw err;
+      } finally { this.show(e.name, "idle", "", null); }
+    });
+    this.adviceLine = work.catch(() => {});
+    return work;
+  }
+  private remember(e: Employee, fact: string | undefined): void {
+    if (!fact || e.kind !== "full") return;
+    const line = `- ${fact.replace(/\s+/g, " ").slice(0, 300)}`, old = this.store.notes(e.id, this.id);
+    if (old.includes(line)) return;
+    const lines = [...old.split("\n").filter(Boolean), line];
+    while (lines.join("\n").length > MAX_NOTES) lines.shift();
+    this.store.setNotes(e.id, this.id, lines.join("\n"));
+  }
+  private named(list: Advice[]): Named[] {
+    return list.filter((a) => a.status === "done").map((advice) => { const e = this.store.employee(advice.employee_id); return { name: e.name, title: e.title, advice }; });
+  }
+  /** What an approval card shows: the latest word from each adviser. */
+  private adviceFor(match: (a: Advice) => boolean, tasks: TaskRow[]): { who: string; title: string; summary: string; findings: Finding[]; later: number }[] {
+    const latest = new Map<number, Advice>();
+    for (const a of this.store.advice(this.id)) if (match(a) && a.status === "done" && a.task_id === null && a.trigger !== "start" && !latest.has(a.employee_id)) latest.set(a.employee_id, a);
+    return this.named([...latest.values()]).map(({ name, title, advice }) => ({ who: name, title, summary: advice.summary, findings: advice.findings,
+      // Work finished since may have settled some of it.
+      later: tasks.filter((t) => t.status === "done" && (t.done_at ?? 0) > advice.created_at).length }));
+  }
+  /** Ask every adviser who works at this moment, once. Trouble with advice never holds up the work. */
+  private async adviceAt(trigger: "start" | "milestone" | "finish", goalId: number, folder: string, prompt: string): Promise<Named[]> {
+    const mission = this.store.goal(goalId).mission_id, runs = trigger === "start" ? "milestone" : trigger;
+    const given = (e: Employee) => this.store.advice(this.id).find((a) => a.employee_id === e.id && a.trigger === trigger && a.status !== "running" && (trigger === "milestone" ? a.goal_id === goalId : a.mission_id === mission));
+    const out: Advice[] = [];
+    for (const e of this.advisers().filter((x) => x.runs === runs && !given(x))) for (;;) {
+      try { const a = await this.consult(e, trigger, prompt, { folder, goalId, taskId: null }); if (a) out.push(a); break; }
+      catch (err) {
+        if (err instanceof UsageLimit) { await this.waitForUsage(); continue; }
+        if (err instanceof Stopped) throw err;
+        this.log("Platform", "problem", `${e.name} could not give advice: ${err instanceof Error ? err.message : err}`);
+        break;
+      }
+    }
+    return this.named(out);
+  }
+  private async managerAsksAdviser(c: Caller, name: string, question: string): Promise<string> {
+    const e = this.advisers().find((x) => [x.name, x.title].some((n) => n.toLowerCase() === name.trim().toLowerCase()));
+    if (!e) throw new Error(`there is no adviser called "${name}"`);
+    if (!question.trim()) throw new Error("say what you want to know");
+    this.countQuestion(c, "advisers");
+    this.log(c.name, "asked", `${e.name}: ${question}`);
+    c.waiting++;
+    try {
+      const a = await this.consult(e, "manager", question, { folder: c.folder, goalId: c.goalId, taskId: null }, question);
+      return a ? roles.adviceText(a) : "No opinion was given. Use your best judgment.";
+    } catch (err) {
+      if (err instanceof Stopped) throw err;
+      return "Not available right now. Use your best judgment.";
+    } finally { c.waiting--; }
+  }
+
+  // ---- Help for a task that keeps failing ----
+
+  private helping = false;
+  private chooseHelp(c: Caller, input: any): string {
+    const goal = this.store.goal(c.goalId!), team = this.team(goal);
+    if (typeof input.to === "string" && input.to.trim()) {
+      const e = team.makers.find((x) => [x.name, x.title].some((n) => n.toLowerCase() === input.to.trim().toLowerCase()));
+      if (!e) throw new Error(`nobody called "${input.to}" can take tasks here`);
+      c.outcome.help = { to: e.name };
+    } else if (input.contractor) {
+      if (team.contractors < 1) throw new Error("no more contractors can be brought in");
+      c.outcome.help = { contractor: { ...checkJob(input.contractor), why: String(input.contractor.why ?? "").trim().slice(0, 600) } };
+    } else throw new Error("name a specialist or describe a contractor");
+    return "Received. End your turn.";
+  }
+  /** Before the last try, see if someone better suited should take over. Returns who, or null to carry on. */
+  private async findHelp(id: number, name: string, problem: string): Promise<string | null> {
+    const task = this.store.task(id), goal = this.store.goal(task.goal_id), team = this.team(goal);
+    team.makers = team.makers.filter((e) => e.name !== name);
+    if (!team.makers.length && !team.contractors) return null;
+    this.log("Platform", "note", `${name} has failed "${task.title}" twice, so ${roles.MANAGER} is deciding who should finish it.`, id);
+    this.show(name, "idle", "Waiting for a decision");
+    const run = await this.asManager(goal.id, roles.helpPrompt(task, name, problem, team), "meeting", true);
+    const help = run.outcome.help;
+    if (!help) return null;
+    if ("to" in help) return help.to === name ? null : help.to;
+    if (goal.mode !== "autopilot") {
+      const approval = this.store.addApproval({ floor_id: this.id, goal_id: goal.id, task_id: id, kind: "hire", actor: roles.MANAGER, payload: help.contractor });
+      const a = await this.reply(approval);
+      if (!a.ok) return null;
+    } else if (this.contractorsLeft(goal) < 1) return null;
+    const e = this.addContractor(goal.id, help.contractor, "active");
+    this.log(e.name, "joined", `${e.title}, on a contract. ${e.why}`, id);
+    this.staffChanged();
+    return e.name;
   }
 
   private countQuestion(c: Caller, to: string): void {
@@ -286,7 +566,7 @@ export class Floor {
     this.questions.set(key, n);
   }
   private async askOwner(c: Caller, question: string): Promise<string> {
-    const goal = this.store.goal(c.goalId);
+    const goal = this.store.goal(c.goalId!);
     if (goal.mode === "autopilot") {
       if (c.role === "builder") return this.askManager(c, question);
       if (this.store.missionGoals(goal.mission_id!).length > 1 || goal.status !== "planning") return "The owner is away. Choose the simplest option that fits the mission and say what you chose in your summary.";
@@ -297,7 +577,7 @@ export class Floor {
   }
   private async askManager(c: Caller, question: string): Promise<string> {
     this.countQuestion(c, "manager");
-    const goal = this.store.goal(c.goalId);
+    const goal = this.store.goal(c.goalId!);
     this.log(c.name, "asked", `${roles.MANAGER}: ${question}`, c.taskId);
     c.waiting++;
     try {
@@ -310,7 +590,7 @@ export class Floor {
   /** Put something in front of the owner and wait. */
   private async ask(c: Caller, kind: "command" | "question", payload: unknown, waitMs?: number): Promise<{ ok: boolean; text: string }> {
     const id = this.store.addApproval({ floor_id: this.id, goal_id: c.goalId, task_id: c.taskId, kind, actor: c.name, payload });
-    const before = { ...this.agent(c.name) };
+    const before = { activity: "thinking" as Activity, detail: "", ...this.agent(c.name) };
     this.show(c.name, "waiting", "Needs you");
     c.waiting++;
     try { return await this.reply(id, waitMs); }
@@ -334,7 +614,7 @@ export class Floor {
   // ---- Running agents ----
 
   /** Run one turn of an agent. Restarts it if it goes silent. */
-  private async turn(who: { role: Role; name: string; folder: string; taskId: number | null; goalId: number },
+  private async turn(who: { role: Role; name: string; folder: string; taskId: number | null; goalId: number | null },
     options: Pick<AgentStart, "prompt" | "instructions" | "resume">, onSession: (id: string) => void, activity: Activity = "thinking",
   ): Promise<{ result: string; ok: boolean; outcome: Caller["outcome"] }> {
     let { prompt, resume } = options;
@@ -391,12 +671,13 @@ export class Floor {
         else if (e.type === "text") this.log(c.name, "said", e.text, c.taskId);
         else if (e.type === "tool") {
           const d = describe(e.name, e.input);
-          this.show(c.name, c.role === "reviewer" && d.activity !== "waiting" ? "reviewing" : base === "meeting" ? "meeting" : d.activity, d.detail);
+          const judging = c.role === "reviewer" || c.role === "adviser";
+          this.show(c.name, judging && d.activity !== "waiting" ? "reviewing" : base === "meeting" ? "meeting" : d.activity, d.detail);
           this.log(c.name, d.activity, d.detail, c.taskId);
           if (!e.name.startsWith("mcp__")) calls.set(e.id, d.detail);
         } else if (e.type === "tool_result") {
           if (!e.ok && calls.has(e.id)) this.log(c.name, "did not work", calls.get(e.id)!, c.taskId);
-          if (!c.waiting) this.show(c.name, c.role === "reviewer" ? "reviewing" : base); }
+          if (!c.waiting) this.show(c.name, c.role === "reviewer" || c.role === "adviser" ? "reviewing" : base); }
         else if (e.type === "usage_limit") limited = this.noteUsage(e) || limited;
         else if (e.type === "turn_done") end(limited && !e.ok ? { kind: "limit" } : { kind: "done", ok: e.ok, result: e.result });
         else if (e.type === "exit") end(limited ? { kind: "limit" } : { kind: "exit", detail: e.stderr.trim().slice(-500), started });
@@ -456,23 +737,47 @@ export class Floor {
     if (goal.mission_id === null) return roles.planPrompt(goal);
     const mission = this.store.mission(goal.mission_id);
     const earlier = this.store.missionGoals(mission.id).filter((g) => g.id < goal.id).map((g) => ({ goal: g, tasks: this.store.tasks(g.id) }));
-    return roles.missionPrompt(mission, earlier, this.tasksLeft(mission));
+    // Advice given since the last milestone was planned.
+    const since = earlier.at(-1)?.goal.id ?? 0;
+    const advice = this.store.advice(this.id).filter((a) => a.mission_id === mission.id && (a.trigger === "start" ? !since : a.trigger === "milestone" && a.goal_id === since));
+    return roles.withAdvice(roles.missionPrompt(mission, earlier, this.tasksLeft(mission)), this.named(advice));
+  }
+  /** Plan a goal. A new mission first gets a look from advisers who follow the project's direction. */
+  private async startPlanning(goal: GoalRow): Promise<void> {
+    if (goal.mission_id !== null && this.store.missionGoals(goal.mission_id)[0]?.id === goal.id && this.advisers().some((e) => e.runs === "milestone")) {
+      const folder = this.folder(`goal-${goal.id}-manager`);
+      try {
+        await this.repo.addWorktree(folder, null, WORK_BRANCH);
+        await this.adviceAt("start", goal.id, folder, roles.startAdvicePrompt(this.store.mission(goal.mission_id)));
+      } catch (err) {
+        if (err instanceof Stopped) return;
+        this.log("Platform", "problem", `Planning without advice: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+    return this.plan(goal.id, this.planningPrompt(goal));
   }
   private approvePlan(goalId: number): void {
     this.store.updateGoal(goalId, { status: "running" });
+    for (const e of this.store.contractors(goalId)) if (e.status === "proposed") {
+      this.store.updateEmployee(e.id, { status: "active" });
+      this.log(e.name, "joined", `${e.title}, on a contract. ${e.why}`);
+    }
+    this.staffChanged();
     for (const t of this.store.tasks(goalId)) if (t.status === "proposed") this.store.moveTask(t.id, "ready");
     this.schedule();
   }
 
-  private async asManager(goalId: number, prompt: string, activity: Activity) {
+  /** `helping` lets the manager hand a failing task to someone else during this one turn. */
+  private async asManager(goalId: number, prompt: string, activity: Activity, helping = false) {
     const work = this.managerLine.then(async () => {
       const folder = this.folder(`goal-${goalId}-manager`);
       await this.repo.addWorktree(folder, null, WORK_BRANCH);
+      this.helping = helping;
       try {
         return await this.turn({ role: "manager", name: roles.MANAGER, folder, taskId: null, goalId },
-          { prompt, instructions: roles.managerInstructions(this.row), resume: this.store.goal(goalId).manager_session ?? undefined },
+          { prompt, instructions: roles.managerInstructions(this.row, this.team(this.store.goal(goalId))), resume: this.store.goal(goalId).manager_session ?? undefined },
           (id) => this.store.updateGoal(goalId, { manager_session: id }), activity);
-      } finally { this.show(roles.MANAGER, "idle", "", null); }
+      } finally { this.helping = false; this.show(roles.MANAGER, "idle", "", null); }
     });
     this.managerLine = work.catch(() => {});
     return work;
@@ -514,14 +819,20 @@ export class Floor {
     if (mission && this.timeUp(mission)) {
       for (const t of this.store.tasks(goal.id)) if (t.status === "ready") { this.store.moveTask(t.id, "cancelled"); this.log("Platform", "skipped", `${t.title}: the mission's time limit was reached.`, t.id); }
     }
+    this.releaseContractors(goal.id);
     const tasks = this.store.tasks(goal.id);
     const done = new Set(tasks.filter((t) => t.status === "done").map((t) => t.key));
     const ready = tasks.filter((t) => t.status === "ready" && t.deps.every((d) => done.has(d)));
-    for (const name of roles.BUILDERS) {
-      if (this.busy.has(name)) continue;
-      const i = Math.max(ready.findIndex((t) => t.worker === name), 0);
-      const [task] = ready.splice(i, 1);
-      if (!task) break;
+    const makers = this.team(goal).makers.map((e) => e.name);
+    while (this.busy.size < MAX_WORKING) {
+      const free = (n: string) => !this.busy.has(n);
+      // A task given to a specialist waits for them. If they rest or leave, the usual builders take it.
+      const personFor = (t: TaskRow) => t.assignee && makers.includes(t.assignee) ? (free(t.assignee) ? t.assignee : undefined)
+        : t.worker && roles.BUILDERS.includes(t.worker) && free(t.worker) ? t.worker : roles.BUILDERS.find(free);
+      const next = ready.map((task) => ({ task, name: personFor(task) })).find((x) => x.name);
+      if (!next) break;
+      const { task } = next, name = next.name!;
+      ready.splice(ready.indexOf(task), 1);
       const job = this.runTask(task.id, name).finally(() => {
         this.busy.delete(name);
         this.show(name, "idle", "", null);
@@ -530,7 +841,10 @@ export class Floor {
       this.busy.set(name, job);
       this.background(job);
     }
-    if (!this.busy.size && tasks.length && tasks.every((t) => t.status === "done" || t.status === "cancelled")) this.background(this.wrapUp(goal.id));
+    if (!this.busy.size && !this.wrapping && tasks.length && tasks.every((t) => t.status === "done" || t.status === "cancelled")) {
+      this.wrapping = true;
+      this.background(this.wrapUp(goal.id).finally(() => { this.wrapping = false; }));
+    }
   }
 
   private async runTask(id: number, name: string): Promise<void> {
@@ -553,6 +867,12 @@ export class Floor {
         this.log("Platform", "sent back", problem, id);
         if (attempts >= MAX_ATTEMPTS) {
           this.giveUp(id, name, problem, attempts);
+          return;
+        }
+        const helper = attempts === MAX_ATTEMPTS - 1 ? await this.findHelp(id, name, problem) : null;
+        if (helper) {
+          this.log(roles.MANAGER, "handed over", `${get().title}: from ${name} to ${helper}.`, id);
+          this.store.moveTask(id, "ready", { attempts, feedback: `${name} tried this twice. The last problem was:\n${problem}`, summary: null, session_id: null, worker: null, assignee: helper });
           return;
         }
         if (get().status !== "building") this.store.moveTask(id, "building");
@@ -621,7 +941,7 @@ export class Floor {
     const changes = await this.repo.testChanges(this.branch(get()));
     // The reviewer sees every change to a test; the owner is only warned when something was taken away.
     this.store.updateTask(id, { test_changes: changes.filter((c) => c.change !== "added to").map((c) => `${c.file} (${c.change})`).join(", ") });
-    const review = await this.review(id, folder, diff, changes);
+    const review = await this.review(id, folder, diff, changes, await this.taskAdvice(id, folder, diff));
     if (!review.approved) return `${roles.REVIEWER} asks for changes:\n${review.notes}`;
     if (this.store.goal(get().goal_id).mode === "supervised") {
       const approval = this.store.addApproval({ floor_id: this.id, goal_id: get().goal_id, task_id: id, kind: "task", actor: name, payload: { summary: get().summary, testChanges: get().test_changes } });
@@ -636,11 +956,24 @@ export class Floor {
     return merge;
   }
 
-  private build(id: number, name: string, folder: string, prompt: string) {
-    const task = this.store.task(id);
-    return this.turn({ role: "builder", name, folder, taskId: id, goalId: task.goal_id },
-      { prompt, instructions: roles.builderInstructions(this.row, name), resume: task.session_id ?? undefined },
+  private async build(id: number, name: string, folder: string, prompt: string) {
+    const task = this.store.task(id), employee = this.makers().find((e) => e.name === name);
+    const hired = employee && { employee, notes: this.store.notes(employee.id, this.id) };
+    const run = await this.turn({ role: "builder", name, folder, taskId: id, goalId: task.goal_id },
+      { prompt, instructions: roles.builderInstructions(this.row, name, hired), resume: task.session_id ?? undefined },
       (session_id) => this.store.updateTask(id, { session_id }));
+    if (employee) this.remember(employee, run.outcome.learned);
+    return run;
+  }
+  /** Advisers named in the plan look at a change once, the first time its tests pass. */
+  private async taskAdvice(id: number, folder: string, diff: string): Promise<Named[]> {
+    const task = this.store.task(id), out: Advice[] = [];
+    for (const e of this.advisers().filter((x) => task.check_with.includes(x.name))) {
+      const before = this.store.advice(this.id).find((a) => a.task_id === id && a.employee_id === e.id && a.status === "done");
+      try { const a = before ?? await this.consult(e, "task", roles.taskAdvicePrompt(task, diff), { folder, goalId: task.goal_id, taskId: id }); if (a) out.push(a); }
+      catch (err) { if (err instanceof Stopped || err instanceof UsageLimit) throw err; }
+    }
+    return this.named(out);
   }
 
   private async test(id: number, name: string, folder: string): Promise<string | null> {
@@ -652,10 +985,10 @@ export class Floor {
   }
 
   private reviewLine: Promise<unknown> = Promise.resolve();
-  private review(id: number, folder: string, diff: string, changes: Awaited<ReturnType<Repo["testChanges"]>>): Promise<{ approved: boolean; notes: string }> {
+  private review(id: number, folder: string, diff: string, changes: Awaited<ReturnType<Repo["testChanges"]>>, advice: Named[]): Promise<{ approved: boolean; notes: string }> {
     const work = this.reviewLine.then(async () => {
       const task = this.store.task(id);
-      return this.judge({ role: "reviewer", name: roles.REVIEWER, folder, taskId: id, goalId: task.goal_id }, roles.reviewPrompt(task, diff, changes));
+      return this.judge({ role: "reviewer", name: roles.REVIEWER, folder, taskId: id, goalId: task.goal_id }, roles.reviewPrompt(task, diff, changes, advice));
     });
     this.reviewLine = work.catch(() => {});
     return work;
@@ -695,6 +1028,14 @@ export class Floor {
     if (goal.status !== "running") return;
     const tasks = this.store.tasks(goalId), done = tasks.some((t) => t.status === "done");
     const mission = goal.mission_id === null ? null : this.store.mission(goal.mission_id);
+    if (done && this.advisers().some((e) => e.runs === "milestone")) {
+      const folder = this.folder(`goal-${goalId}-advice`);
+      await this.repo.addWorktree(folder, null, WORK_BRANCH);
+      try { await this.adviceAt("milestone", goalId, folder, roles.milestoneAdvicePrompt(goal, tasks, mission)); }
+      finally { await this.tidy(this.repo.removeWorktree(folder)); }
+      if (this.store.goal(goalId).status !== "running") return;
+    }
+    this.releaseContractors(goalId);
     if (mission && (mission.mode === "autopilot" || !done)) {
       this.store.updateGoal(goalId, { status: done ? "banked" : "stopped" });
       this.log(roles.MANAGER, done ? "milestone" : "problem", done ? `Finished: ${goal.text}` : `Nothing was finished in: ${goal.text}`);
@@ -707,7 +1048,7 @@ export class Floor {
     this.store.updateGoal(goalId, { status: "awaiting_merge" });
     const { stat } = await this.repo.goalDiff();
     this.store.addApproval({ floor_id: this.id, goal_id: goalId, kind: "merge", actor: roles.MANAGER, payload: {
-      stat, skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
+      stat, advice: this.adviceFor((a) => a.goal_id === goalId, tasks), skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
       testChanges: [...new Set(tasks.map((t) => t.test_changes).filter(Boolean).flatMap((c) => c.split(", ")))].join(", "),
     } });
     this.log(roles.MANAGER, "ready", "The goal is finished and waiting for your approval.");
@@ -780,7 +1121,7 @@ export class Floor {
       if (this.abort.signal.aborted) return;
       const n = this.store.missionGoals(mission.id).length + 1;
       const goal = this.store.addGoal(this.id, `Milestone ${n}`, mission.mode, mission.id);
-      this.background(this.plan(goal.id, this.planningPrompt(goal)));
+      this.background(this.startPlanning(goal));
     } finally { this.advancing = false; }
   }
 
@@ -789,6 +1130,8 @@ export class Floor {
     const mission = this.store.mission(this.store.goal(goalId).mission_id!);
     const folder = this.folder(`goal-${goalId}-manager`);
     this.log(roles.MANAGER, "says finished", evidence);
+    const advice = (await this.adviceAt("finish", goalId, folder, roles.finishAdvicePrompt(mission))).filter((a) => a.advice.findings.some((f) => f.level !== "low"));
+    if (advice.length && this.tasksLeft(mission) > 0) return this.plan(goalId, roles.beforeFinishPrompt(advice));
     let missing: string | null = null;
     if (this.row.setup_command) {
       const setup = await this.command(this.row.setup_command, folder, true);
@@ -830,7 +1173,7 @@ export class Floor {
     const { stat } = await this.repo.goalDiff();
     this.store.updateMission(id, { status: "awaiting_merge", report });
     this.store.addApproval({ floor_id: this.id, goal_id: banked.at(-1)!.id, kind: "merge", actor: roles.MANAGER, payload: {
-      mission: true, report, finished, milestones: banked.map((g) => g.text), stat,
+      mission: true, report, finished, advice: this.adviceFor((a) => a.mission_id === id, tasks), milestones: banked.map((g) => g.text), stat,
       skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
       refused: this.store.countEvents(this.id, "refused", mission.created_at),
       testChanges: [...new Set(tasks.map((t) => t.test_changes).filter(Boolean).flatMap((c) => c.split(", ")))].join(", "),
@@ -846,10 +1189,10 @@ export class Floor {
 
   /** Tidy a goal's folders and branches. A leftover folder must never stop the work itself. */
   private async clean(goalId: number): Promise<void> {
-    const tidy = (work: Promise<void>) => work.catch((err) => this.log("Platform", "note", `Could not tidy up: ${err.message}`));
-    await tidy(this.repo.removeWorktree(this.folder(`goal-${goalId}-manager`)));
-    for (const t of this.store.tasks(goalId)) await tidy(this.repo.removeWorktree(this.folder(`task-${t.id}`), this.branch(t)));
+    await this.tidy(this.repo.removeWorktree(this.folder(`goal-${goalId}-manager`)));
+    for (const t of this.store.tasks(goalId)) await this.tidy(this.repo.removeWorktree(this.folder(`task-${t.id}`), this.branch(t)));
   }
+  private tidy(work: Promise<void>): Promise<void> { return work.catch((err) => this.log("Platform", "note", `Could not tidy up: ${err.message}`)); }
 
   // ---- Starting and stopping ----
 
@@ -857,22 +1200,23 @@ export class Floor {
     this.abort.abort();
     this.answers.clear();
     await Promise.allSettled([...this.sessions].map((s) => s.stop(1000)));
-    await Promise.allSettled([...this.busy.values(), this.managerLine, this.reviewLine, this.mergeLine]);
+    await Promise.allSettled([...this.busy.values(), this.managerLine, this.reviewLine, this.mergeLine, this.adviceLine]);
     this.abort = new AbortController();
     for (const a of this.agents) Object.assign(a, { activity: "idle", detail: "", taskId: null });
   }
 
   private recover(): void {
+    for (const a of this.store.advice(this.id, 50)) if (a.status === "running") this.store.closeAdvice(a.id, { status: "failed", summary: "Stopped before finishing.", findings: [] });
     const goal = this.store.activeGoal(this.id);
     if (!goal) return this.schedule();
     const pending = this.store.pending(this.id);
     // The agents behind these are gone. They will ask again if they still need to.
-    for (const a of pending) if (["command", "question", "task"].includes(a.kind)) this.store.closeApproval(a.id, "expired");
+    for (const a of pending) if (["command", "question", "task", "hire"].includes(a.kind)) this.store.closeApproval(a.id, "expired");
     let resumed = 0;
     for (const t of this.store.tasks(goal.id)) if (["building", "testing", "reviewing", "merging"].includes(t.status)) { this.store.moveTask(t.id, "ready"); resumed++; }
     if (resumed) this.log("Platform", "note", `Restarted. Picking up ${resumed} task${resumed === 1 ? "" : "s"} where they stopped.`);
     if (goal.status === "planning" && !pending.some((a) => a.kind === "blocked")) {
-      this.background(this.plan(goal.id, goal.manager_session ? "The platform restarted. Finish planning, then call propose_plan." : this.planningPrompt(goal)));
+      this.background(goal.manager_session ? this.plan(goal.id, "The platform restarted. Finish planning, then call propose_plan.") : this.startPlanning(goal));
     }
     this.schedule();
   }
