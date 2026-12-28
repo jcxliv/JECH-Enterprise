@@ -8,18 +8,20 @@ import * as roles from "./roles.ts";
 import { toolFolders, type CommandRunner } from "./sandbox.ts";
 import type { Store } from "./store.ts";
 import { validatePlan } from "./tasks.ts";
-import type { Activity, AgentState, ApprovalRow, FloorRow, Role, TaskRow, UsageState } from "./types.ts";
+import type { Activity, AgentState, ApprovalRow, FloorRow, GoalRow, MissionRow, Mode, Role, TaskRow, UsageState } from "./types.ts";
 
 export const MAX_ATTEMPTS = 3;
 const MAX_QUESTIONS = 3;
 const MAX_RESTARTS = 2;
 const PAUSE_AT_PERCENT = 90;
+/** How long Autopilot waits for a reply to a question asked while the mission is being set up. */
+const FIRST_QUESTION_MS = 10 * 60_000;
 
 /** Who is calling a platform tool, and which run it belongs to. */
 export interface Caller {
   floor: Floor; role: Role; name: string; folder: string; taskId: number | null; goalId: number;
   /** Set by the tools during a run. */
-  outcome: { reported?: string; review?: { approved: boolean; notes: string }; planned?: boolean };
+  outcome: { finished?: string; reported?: string; review?: { approved: boolean; notes: string }; planned?: boolean };
   waiting: number;
 }
 export interface FloorDeps {
@@ -29,6 +31,7 @@ export interface FloorDeps {
   /** Whether Claude Code can sandbox shell commands here. */
   sandboxed: boolean;
   stuckAfterMs?: number;
+  firstQuestionMs?: number;
 }
 
 class Stopped extends Error {}
@@ -59,6 +62,9 @@ export class Floor {
   private mergeLine: Promise<unknown> = Promise.resolve();
   private resumeTimer?: NodeJS.Timeout;
   private closing = false;
+  private advancing = false;
+  private finishRefusals = 0;
+  private readonly usageWaiters = new Set<() => void>();
 
   private constructor(id: number, repo: Repo, deps: FloorDeps) {
     this.id = id; this.repo = repo; this.deps = deps;
@@ -86,30 +92,64 @@ export class Floor {
 
   // ---- What the owner can do ----
 
-  async startGoal(text: string): Promise<void> {
+  async startGoal(text: string, mode: Mode = "milestone"): Promise<void> {
     if (!text.trim()) throw new Error("describe a goal first");
-    if (this.store.activeGoal(this.id)) throw new Error("finish or stop the current goal first");
-    const goal = this.store.addGoal(this.id, text.trim());
+    if (mode === "autopilot") throw new Error("Autopilot needs a mission with a finish condition");
+    this.assertFree();
+    const goal = this.store.addGoal(this.id, text.trim(), mode);
     this.log("You", "goal", goal.text);
-    const kept = await this.repo.resetWork(`goal-${goal.id}`);
-    if (kept) this.log("Platform", "note", `Unmerged work from the last goal is kept on branch ${kept}.`);
+    await this.freshWork(`goal-${goal.id}`);
     this.background(this.plan(goal.id, roles.planPrompt(goal)));
   }
 
+  /** Work toward something bigger, one milestone at a time. */
+  async startMission(m: { text: string; finish: string; mode: Mode; maxHours: number; maxTasks: number }): Promise<void> {
+    if (!m.text.trim()) throw new Error("describe the mission first");
+    if (!m.finish.trim()) throw new Error("say how you will know the mission is finished; the team stops when that is true");
+    if (!["supervised", "milestone", "autopilot"].includes(m.mode)) throw new Error("choose how much the team should ask you");
+    if (!(m.maxHours >= 0.5 && m.maxHours <= 48)) throw new Error("the time limit must be between half an hour and 48 hours");
+    if (!(Number.isInteger(m.maxTasks) && m.maxTasks >= 1 && m.maxTasks <= 60)) throw new Error("the task limit must be between 1 and 60");
+    this.assertFree();
+    const mission = this.store.addMission({ floor_id: this.id, text: m.text.trim(), finish: m.finish.trim(), mode: m.mode, max_hours: m.maxHours, max_tasks: m.maxTasks });
+    this.finishRefusals = 0;
+    this.log("You", "mission", `${mission.text}\nFinished when: ${mission.finish}`);
+    await this.freshWork(`mission-${mission.id}`);
+    this.schedule();
+  }
+  private assertFree(): void {
+    if (this.store.activeGoal(this.id) || this.store.activeMission(this.id)) throw new Error("finish or stop the current work first");
+  }
+  private async freshWork(label: string): Promise<void> {
+    const kept = await this.repo.resetWork(label);
+    if (kept) this.log("Platform", "note", `Earlier work that was never merged is kept on branch ${kept}.`);
+  }
+
+  /** Stop the current goal or mission. Finished Autopilot work is still offered for merging. */
   async stopGoal(): Promise<void> {
-    const goal = this.store.activeGoal(this.id);
-    if (!goal) return;
-    this.store.updateGoal(goal.id, { status: "stopped" });
+    const mission = this.store.activeMission(this.id), goal = this.store.activeGoal(this.id);
+    if (!mission && !goal) return;
+    const offered = mission?.status === "awaiting_merge";
+    if (mission) this.store.updateMission(mission.id, { status: "wrapping" });
+    if (goal) this.store.updateGoal(goal.id, { status: "stopped" });
     await this.halt();
-    for (const t of this.store.tasks(goal.id)) if (!["done", "cancelled"].includes(t.status)) this.store.moveTask(t.id, "cancelled");
     for (const a of this.store.pending(this.id)) this.store.closeApproval(a.id, "expired");
-    await this.clean(goal.id);
-    this.log("You", "goal", "Stopped the goal. Finished work stays on " + WORK_BRANCH + ".");
+    if (goal) {
+      const tasks = this.store.tasks(goal.id);
+      for (const t of tasks) if (!["done", "cancelled"].includes(t.status)) this.store.moveTask(t.id, "cancelled");
+      if (mission?.mode === "autopilot" && tasks.some((t) => t.status === "done")) this.store.updateGoal(goal.id, { status: "banked" });
+      await this.clean(goal.id);
+    }
+    if (!mission) { this.log("You", "goal", `Stopped the goal. Finished work stays on ${WORK_BRANCH}.`); return; }
+    if (offered) {
+      for (const g of this.store.missionGoals(mission.id)) if (g.status === "banked") this.store.updateGoal(g.id, { status: "stopped" });
+      this.store.updateMission(mission.id, { status: "stopped", ended_at: Date.now() });
+      this.log("You", "mission", `Closed the mission without merging. The work stays on ${WORK_BRANCH}.`);
+    } else await this.endMission(mission.id, "You stopped the mission.", false);
   }
 
   setPaused(paused: boolean): void {
     this.store.updateFloor(this.id, { paused: paused ? 1 : 0 });
-    if (!paused) this.usage = { ...this.usage, pausedUntil: undefined };
+    if (!paused) this.usageBack({ ...this.usage, pausedUntil: undefined });
     this.log("You", "note", paused ? "Paused the floor. Agents finish their current step." : "Resumed the floor.");
     this.schedule();
   }
@@ -122,20 +162,18 @@ export class Floor {
     this.store.closeApproval(id, ok ? "approved" : "refused", text);
     this.log("You", ok ? "approved" : "refused", `${a.kind}${text ? `: ${text}` : ""}`, a.task_id);
     const waiting = this.answers.get(id);
-    if (waiting) { this.answers.delete(id); waiting({ ok, text }); return; }
+    if (waiting) { waiting({ ok, text }); return; }
 
     if (a.kind === "plan") {
       if (ok) {
-        this.store.updateGoal(a.goal_id!, { status: "running" });
-        for (const t of this.store.tasks(a.goal_id!)) if (t.status === "proposed") this.store.moveTask(t.id, "ready");
-        this.schedule();
+        this.approvePlan(a.goal_id!);
       } else if (text.trim()) {
         this.store.updateGoal(a.goal_id!, { status: "planning" });
         this.background(this.plan(a.goal_id!, roles.replanPrompt(text)));
       } else await this.stopGoal();
     } else if (a.kind === "blocked") {
       if (a.payload.planning) {
-        if (ok) { this.background(this.plan(a.goal_id!, text || roles.planPrompt(this.store.goal(a.goal_id!)))); } else await this.stopGoal();
+        if (ok) { this.background(this.plan(a.goal_id!, text || this.planningPrompt(this.store.goal(a.goal_id!)))); } else await this.stopGoal();
       } else if (ok) {
         const task = this.store.task(a.task_id!);
         const feedback = [text && `The owner says: ${text}`, task.feedback].filter(Boolean).join("\n\n");
@@ -160,7 +198,7 @@ export class Floor {
     const goal = this.store.goal(goalId);
     if (goal.floor_id !== this.id || goal.status !== "complete" || !goal.merge_sha) throw new Error("only merged work can be undone");
     if (goal.undone) throw new Error("this was already undone");
-    if (this.store.activeGoal(this.id) || this.store.activeMission(this.id)) throw new Error("finish or stop the current goal first");
+    this.assertFree();
     const together = this.store.goals(this.id).filter((g) => g.merge_sha === goal.merge_sha);
     const title = together.map((g) => g.text.split("\n")[0]!.slice(0, 60)).join(", ");
     const sha = await this.repo.undoMerge(goal.merge_sha, `Undo: ${title}`, this.folder("undo"), async (dir) => {
@@ -178,7 +216,7 @@ export class Floor {
 
   static tools(): Tool<Caller>[] {
     const text = (description: string) => ({ type: "string", description });
-    const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties) });
+    const object = (properties: Record<string, unknown>, optional: string[] = []) => ({ type: "object", properties, required: Object.keys(properties).filter((k) => !optional.includes(k)) });
     return [
       { name: "approve", description: "Used by the platform to decide permission requests.",
         inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" } }, required: ["tool_name"] },
@@ -186,8 +224,12 @@ export class Floor {
       { name: "propose_plan", description: "Send the owner a plan to approve.", allowed: (c) => c.role === "manager",
         inputSchema: object({ summary: text("One or two sentences on the approach"), tasks: { type: "array", items: object({
           key: text("Short unique name, e.g. login-form"), title: text("A few words"), description: text("What to do, with files and decisions"),
-          done_when: text("Checkable finish condition"), depends_on: { type: "array", items: { type: "string" }, description: "Keys of tasks that must finish first" } }) } }),
+          done_when: text("Checkable finish condition"), depends_on: { type: "array", items: { type: "string" }, description: "Keys of tasks that must finish first" } }) },
+          milestone: text("In a mission: a short name for this milestone") }, ["milestone"]),
         run: (i, c) => c.floor.proposePlan(c, i) },
+      { name: "finish_mission", description: "Say the mission's finish condition is fully met. The platform will check.", allowed: (c) => c.role === "manager" && c.floor.store.goal(c.goalId).mission_id !== null,
+        inputSchema: object({ evidence: text("How each part of the finish condition is met, with files and tests") }),
+        run: (i, c) => { if (c.floor.store.goal(c.goalId).status !== "planning") throw new Error("the current milestone is not over yet"); c.outcome.finished = String(i.evidence ?? "").trim() || "No evidence given."; return "Received. The platform will check it. End your turn."; } },
       { name: "ask_owner", description: "Ask the owner a question and wait for the answer.", allowed: (c) => c.role !== "reviewer",
         inputSchema: object({ question: text("One clear question") }), run: (i, c) => c.floor.askOwner(c, String(i.question ?? "")) },
       { name: "ask_manager", description: "Ask the floor manager a question about your task.", allowed: (c) => c.role === "builder",
@@ -205,6 +247,10 @@ export class Floor {
     const decision = decide(c.role, c.folder, tool, input);
     if (decision === "allow") return { behavior: "allow", updatedInput: input };
     if (decision !== "ask") return { behavior: "deny", message: decision.deny };
+    if (this.store.goal(c.goalId).mode === "autopilot") {
+      this.log("Platform", "refused", `${c.name} wanted to use ${tool}: ${String(input?.command ?? JSON.stringify(input)).slice(0, 500)}`, c.taskId);
+      return { behavior: "deny", message: "The owner is away, so this is refused. Do it another way inside your folder, or leave it out and say so in your summary." };
+    }
     const a = await this.ask(c, "command", { tool, input });
     return a.ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: a.text || "The owner refused this. Find another way." };
   }
@@ -214,11 +260,22 @@ export class Floor {
     if (goal.status !== "planning") throw new Error("no plan is needed right now");
     const tasks = validatePlan(input.tasks);
     const summary = String(input.summary ?? "");
+    const mission = goal.mission_id === null ? null : this.store.mission(goal.mission_id);
+    if (mission) {
+      const left = this.tasksLeft(mission);
+      if (tasks.length > left) throw new Error(`only ${left} task${left === 1 ? " is" : "s are"} left in this mission; plan a smaller milestone`);
+      this.store.updateGoal(goal.id, { text: String(input.milestone ?? "").trim().slice(0, 120) || summary.slice(0, 120) || goal.text });
+    }
     this.store.replacePlan(goal.id, tasks);
     this.store.updateGoal(goal.id, { status: "awaiting_plan", summary });
+    c.outcome.planned = true;
+    if (goal.mode === "autopilot") {
+      this.log(c.name, "plan", `Next milestone: ${this.store.goal(goal.id).text}. ${tasks.length} task${tasks.length === 1 ? "" : "s"}: ${summary}`);
+      this.approvePlan(goal.id);
+      return "The plan is accepted and the builders are starting. End your turn.";
+    }
     this.store.addApproval({ floor_id: this.id, goal_id: goal.id, kind: "plan", actor: c.name, payload: { summary, count: tasks.length } });
     this.log(c.name, "plan", `Proposed ${tasks.length} task${tasks.length === 1 ? "" : "s"}: ${summary}`);
-    c.outcome.planned = true;
     return "The owner has your plan. End your turn.";
   }
 
@@ -229,8 +286,13 @@ export class Floor {
     this.questions.set(key, n);
   }
   private async askOwner(c: Caller, question: string): Promise<string> {
+    const goal = this.store.goal(c.goalId);
+    if (goal.mode === "autopilot") {
+      if (c.role === "builder") return this.askManager(c, question);
+      if (this.store.missionGoals(goal.mission_id!).length > 1 || goal.status !== "planning") return "The owner is away. Choose the simplest option that fits the mission and say what you chose in your summary.";
+    }
     this.countQuestion(c, "owner");
-    const a = await this.ask(c, "question", { question });
+    const a = await this.ask(c, "question", { question }, goal.mode === "autopilot" ? this.deps.firstQuestionMs ?? FIRST_QUESTION_MS : undefined);
     return a.text || (a.ok ? "Yes." : "The owner has no answer. Use your best judgment.");
   }
   private async askManager(c: Caller, question: string): Promise<string> {
@@ -246,13 +308,27 @@ export class Floor {
   }
 
   /** Put something in front of the owner and wait. */
-  private async ask(c: Caller, kind: "command" | "question", payload: unknown): Promise<{ ok: boolean; text: string }> {
+  private async ask(c: Caller, kind: "command" | "question", payload: unknown, waitMs?: number): Promise<{ ok: boolean; text: string }> {
     const id = this.store.addApproval({ floor_id: this.id, goal_id: c.goalId, task_id: c.taskId, kind, actor: c.name, payload });
     const before = { ...this.agent(c.name) };
     this.show(c.name, "waiting", "Needs you");
     c.waiting++;
-    try { return await new Promise((resolve) => this.answers.set(id, resolve)); }
+    try { return await this.reply(id, waitMs); }
     finally { c.waiting--; this.show(c.name, before.activity, before.detail); }
+  }
+  private reply(id: number, waitMs?: number): Promise<{ ok: boolean; text: string }> {
+    return new Promise((resolve, reject) => {
+      const signal = this.abort.signal;
+      const end = () => { clearTimeout(timer); signal.removeEventListener("abort", stop); this.answers.delete(id); };
+      const stop = () => { end(); reject(new Stopped()); };
+      const timer = waitMs === undefined ? undefined : setTimeout(() => {
+        end();
+        this.store.closeApproval(id, "expired");
+        resolve({ ok: false, text: "The owner did not reply in time. Choose the simplest option and say what you chose in your summary." });
+      }, waitMs);
+      signal.addEventListener("abort", stop, { once: true });
+      this.answers.set(id, (a) => { end(); resolve(a); });
+    });
   }
 
   // ---- Running agents ----
@@ -262,8 +338,9 @@ export class Floor {
     options: Pick<AgentStart, "prompt" | "instructions" | "resume">, onSession: (id: string) => void, activity: Activity = "thinking",
   ): Promise<{ result: string; ok: boolean; outcome: Caller["outcome"] }> {
     let { prompt, resume } = options;
+    const { signal } = this.abort;
     for (let restarts = 0; ; restarts++) {
-      if (this.abort.signal.aborted) throw new Stopped();
+      if (signal.aborted) throw new Stopped();
       const caller: Caller = { ...who, floor: this, outcome: {}, waiting: 0 };
       const token = this.deps.mcp.register(caller);
       const row = this.row;
@@ -273,8 +350,8 @@ export class Floor {
         cwd: who.folder, prompt, resume, model: row.model, instructions: options.instructions,
         permissionMode: builder ? "acceptEdits" : "manual",
         allowedTools: Floor.tools().filter((t) => t.name !== "approve" && t.allowed!(caller)).map((t) => `mcp__jech__${t.name}`),
-        // Subagents and built-in questions would bypass the platform.
-        disallowedTools: ["Agent", "Task", "AskUserQuestion", ...(builder ? [] : ["Bash", "Write", "Edit", "NotebookEdit"])],
+        // An allowlist, so new Claude Code features never reach agents by surprise.
+        tools: ["Read", "Glob", "Grep", ...(builder ? ["Edit", "Write", "NotebookEdit", "Bash"] : [])],
         platform: { url: this.deps.mcp.url, token },
         settings: this.claudeSettings(),
       });
@@ -284,7 +361,7 @@ export class Floor {
       this.sessions.delete(session);
       await session.stop();
       this.deps.mcp.revoke(token);
-      if (this.abort.signal.aborted) throw new Stopped();
+      if (signal.aborted) throw new Stopped();
       if (end.kind === "limit") throw new UsageLimit();
       if (end.kind === "done") return { result: end.result, ok: end.ok, outcome: caller.outcome };
       // Whatever it reported before it died still counts.
@@ -299,6 +376,7 @@ export class Floor {
     { kind: "done"; ok: boolean; result: string } | { kind: "limit" } | { kind: "stuck" | "exit"; detail: string; started: boolean }> {
     return new Promise((resolve) => {
       let started = false, limited = false, last = Date.now();
+      const calls = new Map<string, string>();
       const quiet = this.deps.stuckAfterMs ?? 15 * 60_000;
       const timer = setInterval(() => {
         if (c.waiting) last = Date.now();
@@ -315,7 +393,10 @@ export class Floor {
           const d = describe(e.name, e.input);
           this.show(c.name, c.role === "reviewer" && d.activity !== "waiting" ? "reviewing" : base === "meeting" ? "meeting" : d.activity, d.detail);
           this.log(c.name, d.activity, d.detail, c.taskId);
-        } else if (e.type === "tool_result") { if (!c.waiting) this.show(c.name, c.role === "reviewer" ? "reviewing" : base); }
+          if (!e.name.startsWith("mcp__")) calls.set(e.id, d.detail);
+        } else if (e.type === "tool_result") {
+          if (!e.ok && calls.has(e.id)) this.log(c.name, "did not work", calls.get(e.id)!, c.taskId);
+          if (!c.waiting) this.show(c.name, c.role === "reviewer" ? "reviewing" : base); }
         else if (e.type === "usage_limit") limited = this.noteUsage(e) || limited;
         else if (e.type === "turn_done") end(limited && !e.ok ? { kind: "limit" } : { kind: "done", ok: e.ok, result: e.result });
         else if (e.type === "exit") end(limited ? { kind: "limit" } : { kind: "exit", detail: e.stderr.trim().slice(-500), started });
@@ -344,7 +425,7 @@ export class Floor {
       this.log("Platform", "usage", `Your Claude plan is ${refused ? "at its limit" : `${percent}% used`}. New work waits until ${new Date(until).toLocaleTimeString()}.`);
       clearTimeout(this.resumeTimer);
       this.resumeTimer = setTimeout(() => {
-        this.usage = { status: "unknown" };
+        this.usageBack({ status: "unknown" });
         this.log("Platform", "usage", "The usage window reset. Resuming.");
         this.schedule();
       }, Math.min(Math.max(until - Date.now(), 0), 2 ** 31 - 1));
@@ -354,12 +435,39 @@ export class Floor {
     return refused;
   }
 
+  private usageBack(usage: UsageState): void {
+    this.usage = usage;
+    for (const go of [...this.usageWaiters]) go();
+  }
+  private waitForUsage(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const signal = this.abort.signal;
+      const end = () => { this.usageWaiters.delete(go); signal.removeEventListener("abort", stop); };
+      const go = () => { end(); resolve(); };
+      const stop = () => { end(); reject(new Stopped()); };
+      this.usageWaiters.add(go);
+      signal.addEventListener("abort", stop, { once: true });
+    });
+  }
+
   // ---- Planning ----
+
+  private planningPrompt(goal: GoalRow): string {
+    if (goal.mission_id === null) return roles.planPrompt(goal);
+    const mission = this.store.mission(goal.mission_id);
+    const earlier = this.store.missionGoals(mission.id).filter((g) => g.id < goal.id).map((g) => ({ goal: g, tasks: this.store.tasks(g.id) }));
+    return roles.missionPrompt(mission, earlier, this.tasksLeft(mission));
+  }
+  private approvePlan(goalId: number): void {
+    this.store.updateGoal(goalId, { status: "running" });
+    for (const t of this.store.tasks(goalId)) if (t.status === "proposed") this.store.moveTask(t.id, "ready");
+    this.schedule();
+  }
 
   private async asManager(goalId: number, prompt: string, activity: Activity) {
     const work = this.managerLine.then(async () => {
       const folder = this.folder(`goal-${goalId}-manager`);
-      await this.repo.addWorktree(folder, null, this.repo.main);
+      await this.repo.addWorktree(folder, null, WORK_BRANCH);
       try {
         return await this.turn({ role: "manager", name: roles.MANAGER, folder, taskId: null, goalId },
           { prompt, instructions: roles.managerInstructions(this.row), resume: this.store.goal(goalId).manager_session ?? undefined },
@@ -373,15 +481,25 @@ export class Floor {
   private async plan(goalId: number, prompt: string): Promise<void> {
     try {
       let run = await this.asManager(goalId, prompt, "thinking");
-      if (!run.outcome.planned && run.ok) run = await this.asManager(goalId, "Call propose_plan now with your plan.", "thinking");
+      if (!run.outcome.planned && !run.outcome.finished && run.ok) run = await this.asManager(goalId, "Call propose_plan now with your plan.", "thinking");
+      if (run.outcome.finished && !run.outcome.planned) return await this.checkMission(goalId, run.outcome.finished);
       if (!run.outcome.planned) this.planBlocked(goalId, run.result || "The manager did not produce a plan.");
     } catch (err) {
       if (err instanceof Stopped) return;
-      this.planBlocked(goalId, err instanceof UsageLimit ? "Your Claude plan hit its limit while planning. Try again after it resets." : String(err));
+      if (err instanceof UsageLimit) {
+        try { await this.waitForUsage(); } catch { return; }
+        return this.plan(goalId, prompt);
+      }
+      this.planBlocked(goalId, err instanceof Error ? err.message : String(err));
     }
   }
   private planBlocked(goalId: number, reason: string) {
     this.log("Platform", "problem", reason);
+    if (this.store.goal(goalId).mode === "autopilot") {
+      this.store.updateGoal(goalId, { status: "stopped" });
+      this.schedule();
+      return;
+    }
     this.store.addApproval({ floor_id: this.id, goal_id: goalId, kind: "blocked", actor: roles.MANAGER, payload: { reason, planning: true } });
   }
 
@@ -389,9 +507,13 @@ export class Floor {
 
   /** Give every free builder a ready task. */
   private schedule(): void {
-    if (this.closing || this.row.paused || (this.usage.pausedUntil ?? 0) > Date.now()) return;
-    const goal = this.store.activeGoal(this.id);
+    if (this.closing || this.abort.signal.aborted || this.row.paused || (this.usage.pausedUntil ?? 0) > Date.now()) return;
+    const goal = this.store.activeGoal(this.id), mission = this.store.activeMission(this.id);
+    if (!goal && mission?.status === "running") return this.background(this.nextMilestone(mission));
     if (goal?.status !== "running") return;
+    if (mission && this.timeUp(mission)) {
+      for (const t of this.store.tasks(goal.id)) if (t.status === "ready") { this.store.moveTask(t.id, "cancelled"); this.log("Platform", "skipped", `${t.title}: the mission's time limit was reached.`, t.id); }
+    }
     const tasks = this.store.tasks(goal.id);
     const done = new Set(tasks.filter((t) => t.status === "done").map((t) => t.key));
     const ready = tasks.filter((t) => t.status === "ready" && t.deps.every((d) => done.has(d)));
@@ -430,8 +552,7 @@ export class Floor {
         const attempts = get().attempts + 1;
         this.log("Platform", "sent back", problem, id);
         if (attempts >= MAX_ATTEMPTS) {
-          this.store.moveTask(id, "blocked", { attempts, feedback: problem });
-          this.store.addApproval({ floor_id: this.id, goal_id: goal.id, task_id: id, kind: "blocked", actor: name, payload: { reason: problem, attempts } });
+          this.giveUp(id, name, problem, attempts);
           return;
         }
         if (get().status !== "building") this.store.moveTask(id, "building");
@@ -448,9 +569,19 @@ export class Floor {
       const reason = err instanceof Error ? err.message : String(err);
       this.log("Platform", "problem", reason, id);
       if (status === "ready") this.store.moveTask(id, "building");
-      this.store.moveTask(id, "blocked", { feedback: reason });
-      this.store.addApproval({ floor_id: this.id, goal_id: get().goal_id, task_id: id, kind: "blocked", actor: name, payload: { reason } });
+      this.giveUp(id, name, reason);
     }
+  }
+  /** A task the team could not finish: ask the owner, or on Autopilot skip it and carry on. */
+  private giveUp(id: number, name: string, reason: string, attempts?: number): void {
+    this.store.moveTask(id, "blocked", { feedback: reason, ...(attempts ? { attempts } : {}) });
+    const goal = this.store.goal(this.store.task(id).goal_id);
+    if (goal.mode === "autopilot") {
+      this.log("Platform", "skipped", `${this.store.task(id).title}: ${reason.slice(0, 600)}`, id);
+      this.cancelWithDependents(id);
+      return;
+    }
+    this.store.addApproval({ floor_id: this.id, goal_id: goal.id, task_id: id, kind: "blocked", actor: name, payload: { reason, ...(attempts ? { attempts } : {}) } });
   }
 
   private async prepare(folder: string, task: TaskRow): Promise<void> {
@@ -462,8 +593,10 @@ export class Floor {
     }
   }
   private async command(command: string, cwd: string, network = false) {
-    const r = await this.deps.runCommand(command, { cwd, gitDir: this.repo.gitDir, network, signal: this.abort.signal });
-    if (this.abort.signal.aborted) throw new Stopped();
+    // Keep this run's own signal: stopping replaces it with a fresh one.
+    const { signal } = this.abort;
+    const r = await this.deps.runCommand(command, { cwd, gitDir: this.repo.gitDir, network, signal });
+    if (signal.aborted) throw new Stopped();
     return r;
   }
 
@@ -486,9 +619,16 @@ export class Floor {
 
     this.store.moveTask(id, "reviewing");
     const changes = await this.repo.testChanges(this.branch(get()));
-    this.store.updateTask(id, { test_changes: changes.map((c) => `${c.file} (${c.change})`).join(", ") });
+    // The reviewer sees every change to a test; the owner is only warned when something was taken away.
+    this.store.updateTask(id, { test_changes: changes.filter((c) => c.change !== "added to").map((c) => `${c.file} (${c.change})`).join(", ") });
     const review = await this.review(id, folder, diff, changes);
     if (!review.approved) return `${roles.REVIEWER} asks for changes:\n${review.notes}`;
+    if (this.store.goal(get().goal_id).mode === "supervised") {
+      const approval = this.store.addApproval({ floor_id: this.id, goal_id: get().goal_id, task_id: id, kind: "task", actor: name, payload: { summary: get().summary, testChanges: get().test_changes } });
+      this.show(name, "waiting", "Needs you");
+      const a = await this.reply(approval);
+      if (!a.ok) return `The owner sent this back:\n${a.text || "Not accepted. Look for a better approach."}`;
+    }
 
     this.store.moveTask(id, "merging");
     const merge = this.mergeLine.then(() => this.combine(id, name, folder));
@@ -515,19 +655,22 @@ export class Floor {
   private review(id: number, folder: string, diff: string, changes: Awaited<ReturnType<Repo["testChanges"]>>): Promise<{ approved: boolean; notes: string }> {
     const work = this.reviewLine.then(async () => {
       const task = this.store.task(id);
-      const who = { role: "reviewer" as const, name: roles.REVIEWER, folder, taskId: id, goalId: task.goal_id };
-      const instructions = roles.reviewerInstructions(this.row);
-      try {
-        let session: string | undefined;
-        let run = await this.turn(who, { prompt: roles.reviewPrompt(task, diff, changes), instructions }, (s) => { session = s; }, "reviewing");
-        if (!run.outcome.review) run = await this.turn(who, { prompt: "Call review now with your decision.", instructions, resume: session }, () => {}, "reviewing");
-        const review = run.outcome.review ?? { approved: false, notes: "The reviewer gave no decision." };
-        this.log(roles.REVIEWER, review.approved ? "approved" : "wants changes", review.notes, id);
-        return review;
-      } finally { this.show(roles.REVIEWER, "idle", "", null); }
+      return this.judge({ role: "reviewer", name: roles.REVIEWER, folder, taskId: id, goalId: task.goal_id }, roles.reviewPrompt(task, diff, changes));
     });
     this.reviewLine = work.catch(() => {});
     return work;
+  }
+  /** Ask the reviewer for a decision. No decision counts as no. */
+  private async judge(who: { role: "reviewer"; name: string; folder: string; taskId: number | null; goalId: number }, prompt: string): Promise<{ approved: boolean; notes: string }> {
+    const instructions = roles.reviewerInstructions(this.row);
+    try {
+      let session: string | undefined;
+      let run = await this.turn(who, { prompt, instructions }, (s) => { session = s; }, "reviewing");
+      if (!run.outcome.review) run = await this.turn(who, { prompt: "Call review now with your decision.", instructions, resume: session }, () => {}, "reviewing");
+      const review = run.outcome.review ?? { approved: false, notes: "The reviewer gave no decision." };
+      this.log(roles.REVIEWER, review.approved ? "approved" : "wants changes", review.notes, who.taskId);
+      return review;
+    } finally { this.show(roles.REVIEWER, "idle", "", null); }
   }
 
   /** Add reviewed work to the shared branch, testing the combination first. */
@@ -550,25 +693,39 @@ export class Floor {
   private async wrapUp(goalId: number): Promise<void> {
     const goal = this.store.goal(goalId);
     if (goal.status !== "running") return;
-    const tasks = this.store.tasks(goalId);
-    if (!tasks.some((t) => t.status === "done")) return this.stopGoal();
+    const tasks = this.store.tasks(goalId), done = tasks.some((t) => t.status === "done");
+    const mission = goal.mission_id === null ? null : this.store.mission(goal.mission_id);
+    if (mission && (mission.mode === "autopilot" || !done)) {
+      this.store.updateGoal(goalId, { status: done ? "banked" : "stopped" });
+      this.log(roles.MANAGER, done ? "milestone" : "problem", done ? `Finished: ${goal.text}` : `Nothing was finished in: ${goal.text}`);
+      if (done) this.finishRefusals = 0;
+      await this.clean(goalId);
+      if (mission.status === "wrapping") return this.endMission(mission.id, mission.report, true);
+      return this.schedule();
+    }
+    if (!done) return this.stopGoal();
     this.store.updateGoal(goalId, { status: "awaiting_merge" });
     const { stat } = await this.repo.goalDiff();
     this.store.addApproval({ floor_id: this.id, goal_id: goalId, kind: "merge", actor: roles.MANAGER, payload: {
       stat, skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
-      testChanges: tasks.map((t) => t.test_changes).filter(Boolean).join(", "),
+      testChanges: [...new Set(tasks.map((t) => t.test_changes).filter(Boolean).flatMap((c) => c.split(", ")))].join(", "),
     } });
     this.log(roles.MANAGER, "ready", "The goal is finished and waiting for your approval.");
   }
 
   private async finishGoal(a: ApprovalRow): Promise<void> {
     const goal = this.store.goal(a.goal_id!);
+    const mission = goal.mission_id === null ? null : this.store.mission(goal.mission_id);
+    const whole = mission?.status === "awaiting_merge" ? mission : null;
+    const goals = whole ? this.store.missionGoals(whole.id).filter((g) => g.status === "banked") : [goal];
     if (await this.repo.mainMoved()) await this.catchUpWithMain(goal.id);
-    const sha = await this.repo.mergeToMain(`${goal.text.split("\n")[0]!.slice(0, 72)}\n\nBuilt by JECH Enterprise, approved by the owner.`, this.folder("main"));
+    const sha = await this.repo.mergeToMain(`${(whole ?? goal).text.split("\n")[0]!.slice(0, 72)}\n${whole ? `\n${goals.map((g) => `- ${g.text}`).join("\n")}\n` : ""}\nBuilt by JECH Enterprise, approved by the owner.`, this.folder("main"));
     this.store.closeApproval(a.id, "approved");
-    this.store.updateGoal(goal.id, { status: "complete", merge_sha: sha, merged_at: Date.now() });
-    this.log("You", "merged", `Approved the goal. ${this.row.main_branch} is now at ${sha.slice(0, 8)}.`);
+    for (const g of goals) this.store.updateGoal(g.id, { status: "complete", merge_sha: sha, merged_at: Date.now() });
+    if (whole) this.store.updateMission(whole.id, { status: "complete", ended_at: Date.now() });
+    this.log("You", "merged", `Approved the ${whole ? "mission" : "goal"}. ${this.row.main_branch} is now at ${sha.slice(0, 8)}.`);
     await this.clean(goal.id);
+    this.schedule();
   }
 
   /** Main changed while agents worked, so test the combination before merging. */
@@ -590,7 +747,94 @@ export class Floor {
     this.store.replacePlan(goalId, [{ key: `follow-up-${n}`, title: "Changes you asked for", description: text, done_when: "The owner's request is met and the tests pass.", depends_on: [] }]);
     for (const t of this.store.tasks(goalId)) if (t.status === "proposed") this.store.moveTask(t.id, "ready");
     this.store.updateGoal(goalId, { status: "running" });
+    const mission = this.store.activeMission(this.id);
+    if (mission?.status === "awaiting_merge") this.store.updateMission(mission.id, { status: "wrapping" });
     this.schedule();
+  }
+
+  // ---- Missions ----
+
+  private tasksUsed(m: MissionRow): number {
+    return this.store.missionGoals(m.id).reduce((n, g) => n + this.store.tasks(g.id).filter((t) => t.status !== "proposed").length, 0);
+  }
+  private tasksLeft(m: MissionRow): number { return Math.max(0, m.max_tasks - this.tasksUsed(m)); }
+  private timeUp(m: MissionRow): boolean { return Date.now() - m.created_at >= m.max_hours * 3_600_000; }
+
+  /** Why a mission must stop now, if it must. */
+  private limitReached(m: MissionRow): string | null {
+    if (this.timeUp(m)) return `It reached your time limit of ${m.max_hours} hour${m.max_hours === 1 ? "" : "s"}.`;
+    if (this.tasksLeft(m) === 0) return `It used all ${m.max_tasks} tasks you allowed.`;
+    const last = this.store.missionGoals(m.id).slice(-2);
+    if (last.length === 2 && last.every((g) => !this.store.tasks(g.id).some((t) => t.status === "done"))) return "Two milestones in a row made no progress.";
+    return null;
+  }
+
+  private async nextMilestone(mission: MissionRow): Promise<void> {
+    if (this.advancing) return;
+    this.advancing = true;
+    try {
+      const reason = this.limitReached(mission);
+      if (reason) return await this.endMission(mission.id, reason, false);
+      // Merged milestones start again from main, which the owner may have changed too.
+      if (mission.mode !== "autopilot") await this.freshWork(`mission-${mission.id}`);
+      if (this.abort.signal.aborted) return;
+      const n = this.store.missionGoals(mission.id).length + 1;
+      const goal = this.store.addGoal(this.id, `Milestone ${n}`, mission.mode, mission.id);
+      this.background(this.plan(goal.id, this.planningPrompt(goal)));
+    } finally { this.advancing = false; }
+  }
+
+  /** The manager says the mission is finished. Tests and the reviewer decide, not the manager. */
+  private async checkMission(goalId: number, evidence: string): Promise<void> {
+    const mission = this.store.mission(this.store.goal(goalId).mission_id!);
+    const folder = this.folder(`goal-${goalId}-manager`);
+    this.log(roles.MANAGER, "says finished", evidence);
+    let missing: string | null = null;
+    if (this.row.setup_command) {
+      const setup = await this.command(this.row.setup_command, folder, true);
+      if (!setup.ok) missing = `The setup command fails:\n${setup.output.slice(-2000)}`;
+    }
+    if (!missing) {
+      const tests = await this.command(this.row.test_command, folder);
+      this.log("Platform", tests.ok ? "tests passed" : "tests failed", tests.output.slice(-1500));
+      if (!tests.ok) missing = `The official tests fail:\n${tests.output.slice(-4000)}`;
+    }
+    if (!missing) {
+      const review = await this.judge({ role: "reviewer", name: roles.REVIEWER, folder, taskId: null, goalId }, roles.missionCheckPrompt(mission, evidence));
+      if (!review.approved) missing = `${roles.REVIEWER} checked the finish condition:\n${review.notes}`;
+    }
+    if (!missing) {
+      await this.clean(goalId);
+      this.store.removeGoal(goalId);
+      return this.endMission(mission.id, "The finish condition is met, and Quinn checked it.", true);
+    }
+    if (++this.finishRefusals >= 3) {
+      await this.clean(goalId);
+      this.store.removeGoal(goalId);
+      return this.endMission(mission.id, `The team thinks it is finished, but the check keeps failing. ${missing.slice(0, 800)}`, false);
+    }
+    return this.plan(goalId, roles.notFinishedPrompt(missing));
+  }
+
+  /** Close a mission. Autopilot work is put in front of the owner as one merge. */
+  private async endMission(id: number, report: string, finished: boolean): Promise<void> {
+    const mission = this.store.mission(id), goals = this.store.missionGoals(id);
+    if (!["running", "wrapping"].includes(mission.status)) return;
+    const banked = goals.filter((g) => g.status === "banked");
+    const tasks = goals.flatMap((g) => this.store.tasks(g.id));
+    this.log(roles.MANAGER, "mission report", report);
+    if (!banked.length) {
+      this.store.updateMission(id, { status: finished ? "complete" : "stopped", report, ended_at: Date.now() });
+      return;
+    }
+    const { stat } = await this.repo.goalDiff();
+    this.store.updateMission(id, { status: "awaiting_merge", report });
+    this.store.addApproval({ floor_id: this.id, goal_id: banked.at(-1)!.id, kind: "merge", actor: roles.MANAGER, payload: {
+      mission: true, report, finished, milestones: banked.map((g) => g.text), stat,
+      skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
+      refused: this.store.countEvents(this.id, "refused", mission.created_at),
+      testChanges: [...new Set(tasks.map((t) => t.test_changes).filter(Boolean).flatMap((c) => c.split(", ")))].join(", "),
+    } });
   }
 
   private cancelWithDependents(taskId: number): void {
@@ -600,9 +844,11 @@ export class Floor {
     for (const t of this.store.tasks(task.goal_id)) if (t.deps.includes(task.key) && t.status !== "done") this.cancelWithDependents(t.id);
   }
 
+  /** Tidy a goal's folders and branches. A leftover folder must never stop the work itself. */
   private async clean(goalId: number): Promise<void> {
-    await this.repo.removeWorktree(this.folder(`goal-${goalId}-manager`));
-    for (const t of this.store.tasks(goalId)) await this.repo.removeWorktree(this.folder(`task-${t.id}`), this.branch(t));
+    const tidy = (work: Promise<void>) => work.catch((err) => this.log("Platform", "note", `Could not tidy up: ${err.message}`));
+    await tidy(this.repo.removeWorktree(this.folder(`goal-${goalId}-manager`)));
+    for (const t of this.store.tasks(goalId)) await tidy(this.repo.removeWorktree(this.folder(`task-${t.id}`), this.branch(t)));
   }
 
   // ---- Starting and stopping ----
@@ -618,15 +864,15 @@ export class Floor {
 
   private recover(): void {
     const goal = this.store.activeGoal(this.id);
-    if (!goal) return;
+    if (!goal) return this.schedule();
     const pending = this.store.pending(this.id);
     // The agents behind these are gone. They will ask again if they still need to.
-    for (const a of pending) if (a.kind === "command" || a.kind === "question") this.store.closeApproval(a.id, "expired");
+    for (const a of pending) if (["command", "question", "task"].includes(a.kind)) this.store.closeApproval(a.id, "expired");
     let resumed = 0;
     for (const t of this.store.tasks(goal.id)) if (["building", "testing", "reviewing", "merging"].includes(t.status)) { this.store.moveTask(t.id, "ready"); resumed++; }
     if (resumed) this.log("Platform", "note", `Restarted. Picking up ${resumed} task${resumed === 1 ? "" : "s"} where they stopped.`);
     if (goal.status === "planning" && !pending.some((a) => a.kind === "blocked")) {
-      this.background(this.plan(goal.id, goal.manager_session ? "The platform restarted. Finish planning, then call propose_plan." : roles.planPrompt(goal)));
+      this.background(this.plan(goal.id, goal.manager_session ? "The platform restarted. Finish planning, then call propose_plan." : this.planningPrompt(goal)));
     }
     this.schedule();
   }

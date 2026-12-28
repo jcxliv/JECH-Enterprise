@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { Floor, type FloorDeps } from "./core/floor.ts";
 import { Repo } from "./core/git.ts";
-import type { FloorRow } from "./core/types.ts";
+import type { FloorRow, MissionRow, Mode } from "./core/types.ts";
 import { progress } from "./game/progress.ts";
 import { ProjectRoom } from "./project/room.ts";
 
@@ -52,13 +52,20 @@ export class App {
     const { store } = this.deps;
     const row = store.activeFloor();
     if (!row) return { floor: null, sandboxed: this.deps.sandboxed, problem: this.problem };
-    const goal = store.lastGoal(row.id) ?? null;
+    const goal = store.lastGoal(row.id) ?? null, mission = store.activeMission(row.id) ?? null;
     return {
-      floor: row, sandboxed: this.deps.sandboxed, problem: this.problem, goal, mission: store.activeMission(row.id) ?? null, lastMission: store.lastMission(row.id) ?? null, progress: progress(store, row.id),
+      floor: row, sandboxed: this.deps.sandboxed, problem: this.problem, goal, mission: mission && this.missionView(mission), lastMission: store.lastMission(row.id) ?? null, progress: progress(store, row.id),
       finishedTasks: store.finishedTasks(row.id),
       tasks: goal ? store.tasks(goal.id) : [], approvals: store.pending(row.id),
       agents: this.floor?.agents ?? [], usage: this.floor?.usage ?? { status: "unknown" }, events: store.events(row.id),
     };
+  }
+  private missionView(m: MissionRow) {
+    const milestones = this.deps.store.missionGoals(m.id).map((g) => {
+      const tasks = this.deps.store.tasks(g.id), count = (s: string) => tasks.filter((t) => t.status === s).length;
+      return { id: g.id, text: g.text, status: g.status, done: count("done"), skipped: count("cancelled"), total: tasks.length };
+    });
+    return { ...m, milestones };
   }
   private push() {
     if (!this.streams.size) return;
@@ -136,7 +143,8 @@ export class App {
       return this.json(res, 200, answer);
     }
     else if (path === "floor/pause") floor().setPaused(body.paused === true);
-    else if (path === "goal") await floor().startGoal(text("text"));
+    else if (path === "goal") await floor().startGoal(text("text"), body.mode === "supervised" ? "supervised" : "milestone");
+    else if (path === "mission") await floor().startMission({ text: text("text"), finish: text("finish"), mode: text("mode") as Mode, maxHours: Number(body.maxHours), maxTasks: Number(body.maxTasks) });
     else if (path === "goal/stop") await floor().stopGoal();
     else if (/^approvals\/\d+$/.test(path)) await floor().answer(Number(path.split("/")[1]), body.ok === true, text("text"));
     else return this.json(res, 404, { error: "not found" });

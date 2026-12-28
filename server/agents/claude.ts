@@ -24,7 +24,7 @@ export function claudeArgs(o: AgentStart, sessionId: string): string[] {
   if (o.model) args.push("--model", o.model);
   if (o.instructions) args.push("--append-system-prompt", o.instructions);
   if (o.allowedTools?.length) args.push("--allowedTools", o.allowedTools.join(","));
-  if (o.disallowedTools?.length) args.push("--disallowedTools", o.disallowedTools.join(","));
+  if (o.tools) args.push("--tools", o.tools.join(","));
   if (o.settings) args.push("--settings", JSON.stringify(o.settings));
   if (o.platform) {
     args.push("--mcp-config", JSON.stringify({

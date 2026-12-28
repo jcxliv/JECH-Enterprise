@@ -61,7 +61,7 @@ test("a reviewer's request goes back to the builder, and edited tests are flagge
     builder: async (b) => {
       if (b.prompt.includes("Handle empty input")) { sawFeedback = b.resumed; b.write("a.js", "module.exports = () => 'a'; // v2\n"); }
       else build(b, "a");
-      b.write("test/math.test.js", readFileSync(join(b.cwd, "test/math.test.js"), "utf8") + "// touched\n");
+      b.write("test/math.test.js", readFileSync(join(b.cwd, "test/math.test.js"), "utf8").replace("t('one'", "t('renamed'"));
       await b.call("report_done", { summary: "ok" });
     },
     reviewer: async (r) => {
@@ -76,6 +76,18 @@ test("a reviewer's request goes back to the builder, and edited tests are flagge
   assert.equal(reviews, 2);
   assert.ok(sawFeedback && sawFlag);
   assert.match(merge.payload.testChanges, /math\.test\.js \(edited\)/);
+});
+
+test("adding to a test file is not reported as a changed test", async (t) => {
+  let told = "";
+  const { floor, store } = await setup(t, team([task("a")], {
+    builder: async (b) => { build(b, "a"); b.write("test/math.test.js", readFileSync(join(b.cwd, "test/math.test.js"), "utf8") + "t('more', () => {});\n"); await b.call("report_done", { summary: "ok" }); },
+    reviewer: async (r) => { told = r.prompt; assert.deepEqual(r.options.tools, ["Read", "Glob", "Grep"]); await r.call("review", { approved: true, notes: "ok" }); },
+  }));
+  await floor.startGoal("x");
+  await floor.answer((await waitFor(store, floor, "plan")).id, true, "");
+  assert.equal((await waitFor(store, floor, "merge")).payload.testChanges, "");
+  assert.match(told, /math\.test\.js \(added to\)/);
 });
 
 test("two builders changing the same file get a conflict to resolve", async (t) => {
@@ -136,6 +148,7 @@ test("agents cannot leave their folder, use another role's tools, or skip the pl
       seen.review = await b.call("review", { approved: true, notes: "self" });
       seen.plan = await b.call("propose_plan", { summary: "", tasks: [] });
       seen.badToken = (await fetch(b.options.platform!.url, { method: "POST", headers: { authorization: "Bearer nope" }, body: "{}" })).status;
+      seen.tools = b.options.tools;
       seen.settings = b.options.settings;
       return "hang";
     },
@@ -146,6 +159,7 @@ test("agents cannot leave their folder, use another role's tools, or skip the pl
   assert.deepEqual([seen.inside, seen.outside, seen.dots, seen.link, seen.git, seen.readOut], ["allow", "deny", "deny", "deny", "deny", "deny"]);
   assert.ok(seen.review.error && seen.plan.error);
   assert.equal(seen.badToken, 401);
+  assert.deepEqual(seen.tools, ["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash"]);
   assert.equal(seen.settings.sandbox.allowUnsandboxedCommands, false);
   assert.equal(store.tasks(1)[0]!.status, "building");
 });

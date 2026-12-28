@@ -24,7 +24,7 @@ export async function git(args: string[], cwd?: string): Promise<string> {
   }
 }
 
-export interface TestChange { file: string; change: "edited" | "deleted" | "renamed" }
+export interface TestChange { file: string; change: "added to" | "edited" | "deleted" | "renamed" }
 
 const testFile = /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+$/i;
 
@@ -114,11 +114,14 @@ export class Repo {
   /** Changes to tests that existed before. New tests are fine; edited ones deserve a look. */
   async testChanges(branch: string): Promise<TestChange[]> {
     const parts = (await git(["diff", "--name-status", "-z", "--diff-filter=MDR", `${WORK_BRANCH}...${branch}`], this.path)).split("\0").filter(Boolean);
+    // Lines removed per file. Adding tests to a file is normal; removing or rewriting lines deserves a look.
+    const removed = new Map((await git(["diff", "--numstat", "-z", "--no-renames", "--diff-filter=M", `${WORK_BRANCH}...${branch}`], this.path)).split("\0").filter(Boolean)
+      .map((l) => { const [, minus, file] = l.split("\t"); return [file!, minus!] as const; }));
     const out: TestChange[] = [];
     for (let i = 0; i < parts.length;) {
       const code = parts[i++]!, file = parts[i++]!;
       if (code.startsWith("R")) i++;
-      if (testFile.test(file)) out.push({ file, change: code.startsWith("D") ? "deleted" : code.startsWith("R") ? "renamed" : "edited" });
+      if (testFile.test(file)) out.push({ file, change: code.startsWith("D") ? "deleted" : code.startsWith("R") ? "renamed" : removed.get(file) === "0" ? "added to" : "edited" });
     }
     return out;
   }

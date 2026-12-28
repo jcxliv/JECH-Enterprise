@@ -122,6 +122,8 @@ export class Store {
     return this.one("SELECT * FROM goals WHERE floor_id = ? AND status NOT IN ('complete','stopped','banked') ORDER BY id DESC LIMIT 1", floorId);
   }
   updateGoal(id: number, fields: Partial<Pick<GoalRow, "text" | "status" | "summary" | "manager_session" | "merge_sha" | "merged_at" | "undone">>): void { this.patch("goals", id, fields); }
+  /** Drop a goal that never got a plan. */
+  removeGoal(id: number): void { this.write("DELETE FROM goals WHERE id = ? AND NOT EXISTS (SELECT 1 FROM tasks WHERE goal_id = goals.id)", id); }
   /** Every goal on a floor, oldest first. */
   goals(floorId: number): GoalRow[] { return this.all("SELECT * FROM goals WHERE floor_id = ? ORDER BY id", floorId); }
 
@@ -189,6 +191,9 @@ export class Store {
   // Events
   log(floorId: number, actor: string, type: string, text: string, taskId: number | null = null): void {
     this.write("INSERT INTO events (floor_id, task_id, ts, actor, type, text) VALUES (?,?,?,?,?,?)", floorId, taskId, Date.now(), actor, type, text.slice(0, 4000));
+  }
+  countEvents(floorId: number, type: string, since: number): number {
+    return this.one<{ n: number }>("SELECT count(*) AS n FROM events WHERE floor_id = ? AND type = ? AND ts >= ?", floorId, type, since)!.n;
   }
   events(floorId: number, limit = 300): EventRow[] {
     return this.all<EventRow>("SELECT * FROM events WHERE floor_id = ? ORDER BY id DESC LIMIT ?", floorId, limit).reverse();

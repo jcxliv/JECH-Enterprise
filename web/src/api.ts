@@ -2,10 +2,11 @@ import type { AgentState, ApprovalRow, EventRow, FloorRow, GoalRow, MissionRow, 
 import type { Progress } from "../../server/game/types.ts";
 
 export type { AgentState, ApprovalRow, EventRow, FloorRow, GoalRow, MissionRow, Mode, Progress, TaskRow, UsageState };
+export type Mission = MissionRow & { milestones: { id: number; text: string; status: GoalRow["status"]; done: number; skipped: number; total: number }[] };
 export type State =
   | { floor: null; sandboxed: boolean; problem: string }
   | {
-      floor: FloorRow; sandboxed: boolean; problem: string; goal: GoalRow | null; mission: MissionRow | null; lastMission: MissionRow | null; progress: Progress; finishedTasks: number;
+      floor: FloorRow; sandboxed: boolean; problem: string; goal: GoalRow | null; mission: Mission | null; lastMission: MissionRow | null; progress: Progress; finishedTasks: number;
       tasks: TaskRow[]; approvals: ApprovalRow[]; agents: AgentState[]; usage: UsageState; events: EventRow[];
     };
 export type OpenState = Exclude<State, { floor: null }>;
