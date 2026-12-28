@@ -1138,11 +1138,11 @@ export class Floor {
     return run;
   }
   /** Advisers named in the plan look at a change once, the first time its tests pass. */
-  private async taskAdvice(id: number, folder: string, diff: string, pictures: string[]): Promise<Named[]> {
+  private async taskAdvice(id: number, folder: string, diff: string, pictures: string): Promise<Named[]> {
     const task = this.store.task(id), out: Advice[] = [];
     for (const e of this.advisers().filter((x) => task.check_with.includes(x.name))) {
       const before = this.store.advice(this.id).find((a) => a.task_id === id && a.employee_id === e.id && a.status === "done");
-      try { const a = before ?? await this.consult(e, "task", roles.taskAdvicePrompt(task, diff) + roles.pictureText(pictures), { folder, goalId: task.goal_id, taskId: id }); if (a) out.push(a); }
+      try { const a = before ?? await this.consult(e, "task", roles.taskAdvicePrompt(task, diff) + pictures, { folder, goalId: task.goal_id, taskId: id }); if (a) out.push(a); }
       catch (err) { if (err instanceof Stopped || err instanceof UsageLimit) throw err; }
     }
     return this.named(out);
@@ -1184,7 +1184,7 @@ export class Floor {
   // ---- Seeing the page ----
 
   private get canSee(): boolean { return this.hasShell && !!this.store.setting("pictures.take", this.id) && !!this.deps.pictures?.ready(); }
-  private async shoot(folder: string, pages: string[]): Promise<{ pictures: Picture[]; problem: string }> {
+  private async shoot(folder: string, pages: string[]): Promise<{ pictures: Picture[]; problem: string; errors?: string[] }> {
     const { signal } = this.abort, start = this.row.start_command;
     if (!start && !pages.length) return { pictures: [], problem: "" };
     const shot = await this.deps.pictures!.take(folder, { gitDir: this.repo.gitDir, startCommand: start, pages, signal, run: this.deps.runCommand });
@@ -1197,26 +1197,26 @@ export class Floor {
     // Whatever was there first goes away, so this cannot be led to write somewhere else.
     rmSync(top, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    return pictures.map((p) => {
-      const file = join(dir, `${p.size}-${p.page.replace(/[^\w.-]+/g, "-")}.png`);
-      writeFileSync(file, p.png, { flag: "wx" });
+    return pictures.flatMap((p) => (p.parts ?? [p.png]).map((png, i) => {
+      const file = join(dir, `${p.size}-${p.page.replace(/[^\w.-]+/g, "-")}${p.parts ? `-part-${i + 1}` : ""}.png`);
+      writeFileSync(file, png, { flag: "wx" });
       return file;
-    });
+    }));
   }
-  private async lookAtTask(id: number, name: string, folder: string): Promise<string[]> {
-    if (!this.canSee) return [];
+  private async lookAtTask(id: number, name: string, folder: string): Promise<string> {
+    if (!this.canSee) return "";
     const changed = await this.repo.changedFiles(this.repo.work, this.branch(this.store.task(id)));
-    if (!isVisible(changed)) return [];
+    if (!isVisible(changed)) return "";
     this.show(name, "idle", "Taking pictures of the page");
     try {
-      const { pictures, problem } = await this.shoot(folder, pagesOf(folder, changed));
+      const { pictures, problem, errors } = await this.shoot(folder, pagesOf(folder, changed));
       if (problem) this.log("Platform", "no pictures", problem, id);
-      if (pictures.length) this.log("Platform", "pictures", `Took ${pictures.length} picture${pictures.length === 1 ? "" : "s"} of the page for the review.`, id);
-      return this.putPictures(folder, "review", pictures);
+      if (pictures.length) this.log("Platform", "pictures", `Took ${pictures.length} picture${pictures.length === 1 ? "" : "s"} of the page for the review.${errors?.length ? ` The page reported ${errors.length === 1 ? "an error" : "errors"}: ${errors.join("; ")}` : ""}`, id);
+      return roles.pictureText(this.putPictures(folder, "review", pictures), errors);
     } catch (err) {
       if (err instanceof Stopped) throw err;
       this.log("Platform", "no pictures", err instanceof Error ? err.message : String(err), id);
-      return [];
+      return "";
     }
   }
   private async seePage(c: Caller, page: string): Promise<string> {
@@ -1225,9 +1225,9 @@ export class Floor {
     if (page && (!/^[\w./ -]+\.html?$/i.test(page) || page.split("/").includes("..") || !existsSync(join(c.folder, page)))) throw new Error(`there is no page called "${page}"`);
     this.questions.set(key, n);
     const front = pagesOf(c.folder);
-    const { pictures, problem } = await c.away(() => this.shoot(c.folder, page ? [page] : front.slice(0, 1)));
+    const { pictures, problem, errors } = await c.away(() => this.shoot(c.folder, page ? [page] : front.slice(0, 1)));
     if (!pictures.length) return problem ? `No picture could be taken:\n${problem}` : "This project has no page to look at yet.";
-    return `Open these with Read:\n${this.putPictures(c.folder, "look", pictures).join("\n")}`;
+    return roles.pictureText(this.putPictures(c.folder, "look", pictures), errors).trim();
   }
   /** Pictures for the owner's merge card: the page on main, and with the finished work. */
   private async beforeAndAfter(goalId: number): Promise<Seen[]> {
@@ -1259,7 +1259,7 @@ export class Floor {
   }
 
   private reviewLine: Promise<unknown> = Promise.resolve();
-  private review(id: number, folder: string, diff: string, changes: Awaited<ReturnType<Repo["testChanges"]>>, advice: Named[], pictures: string[]): Promise<{ approved: boolean; notes: string }> {
+  private review(id: number, folder: string, diff: string, changes: Awaited<ReturnType<Repo["testChanges"]>>, advice: Named[], pictures: string): Promise<{ approved: boolean; notes: string }> {
     const work = this.reviewLine.then(async () => {
       const task = this.store.task(id);
       return this.judge({ role: "reviewer", name: this.crew.reviewer, folder, taskId: id, goalId: task.goal_id }, roles.reviewPrompt(task, diff, changes, advice, this.checked, pictures));
@@ -1312,8 +1312,8 @@ export class Floor {
       await this.repo.addWorktree(folder, null, this.repo.work);
       try {
         const changed = this.canSee ? await this.repo.changedFiles(this.repo.main, this.repo.work) : [];
-        const files = isVisible(changed) ? this.putPictures(folder, "review", (await this.shoot(folder, pagesOf(folder, changed))).pictures) : [];
-        await this.adviceAt("milestone", goalId, folder, roles.milestoneAdvicePrompt(goal, tasks, mission) + roles.pictureText(files));
+        const shot = isVisible(changed) ? await this.shoot(folder, pagesOf(folder, changed)) : null;
+        await this.adviceAt("milestone", goalId, folder, roles.milestoneAdvicePrompt(goal, tasks, mission) + (shot ? roles.pictureText(this.putPictures(folder, "review", shot.pictures), shot.errors) : ""));
       }
       finally { await this.tidy(this.repo.removeWorktree(folder)); }
       if (this.store.goal(goalId).status !== "running") return;

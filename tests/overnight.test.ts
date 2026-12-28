@@ -185,15 +185,23 @@ test("only changes that can be seen are photographed", () => {
 
 test("a real browser takes pictures without internet, and cannot be led to other files", { skip: !canTakePictures() && "the browser for pictures is not installed" }, async (t) => {
   const { dir, repo } = await setup(t, async () => {});
+  const phone = '<!doctype html><meta name="viewport" content="width=device-width">';
   writeFileSync(join(dir, "secret.png"), Buffer.concat([png, Buffer.from("secret")]));
-  writeFileSync(join(repo, "index.html"), "<title>x</title><h1>Hello</h1>");
-  mkdirSync(join(repo, "sub")); writeFileSync(join(repo, "sub", "two words.html"), "<h1>Two</h1>");
+  writeFileSync(join(repo, "index.html"), `${phone}<title>x</title><h1>Hello</h1>`);
+  mkdirSync(join(repo, "sub")); writeFileSync(join(repo, "sub", "two words.html"), `${phone}<h1>Two</h1>`);
   assert.deepEqual(pagesOf(repo, ["sub/two words.html", "gone.html", "a.css"]), ["index.html", "sub/two words.html"]);
   const o = { gitDir: join(repo, ".git"), startCommand: "", run: runSandboxed };
   const r = await takePictures(repo, { ...o, pages: pagesOf(repo, ["sub/two words.html"]) });
-  assert.deepEqual([r.problem, r.pictures.length], ["", 4]);
+  assert.deepEqual([r.problem, r.pictures.length, r.pictures.some((p) => p.parts), r.errors], ["", 4, false, []]);
   assert.equal(r.pictures[0]!.png.readUInt32BE(16), 1280);
   assert.equal(r.pictures[1]!.png.readUInt32BE(16), 390);
+  // A long page comes whole for the owner and in readable parts for the team, with the errors it reports.
+  writeFileSync(join(repo, "long.html"), `${phone}<div style="height:3000px">Long</div><script src="gone.js"></script><script>lost()</script>`);
+  const long = await takePictures(repo, { ...o, pages: ["long.html"] }), tall = (p: Buffer) => p.readUInt32BE(20);
+  assert.deepEqual(long.pictures.map((p) => [tall(p.png) > 2900, p.parts!.length, p.parts!.reduce((n, x) => n + tall(x), 0) === tall(p.png)]), [[true, 3, true], [true, 3, true]]);
+  assert.match(long.errors!.join("\n"), /gone\.js[\s\S]*lost is not defined/);
+  writeFileSync(join(repo, "wide.html"), `${phone}<div style="width:700px">Wide</div>`);
+  assert.match((await takePictures(repo, { ...o, pages: ["wide.html"] })).errors!.join(), /wide\.html: it is 7\d\d pixels wide on a screen of 390/);
   const own = await takePictures(repo, { ...o, pages: [], startCommand: `node -e 'require("http").createServer((q,s)=>s.end("<h1>Own</h1>")).listen(process.env.PORT)'` });
   assert.equal(own.pictures.length, 2);
   const bad = await takePictures(repo, { ...o, pages: [], startCommand: "echo broken; exit 1" });
