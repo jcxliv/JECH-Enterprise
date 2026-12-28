@@ -30,7 +30,7 @@ function Ready({ p, floor, main, again, done }: { p: PublishState; floor: number
     {p.total === 0 ? <>{newer.problem}<div className="buttons"><button className="main" disabled={newer.busy} onClick={() => newer.run(async () => { await post("publish/newer", {}, floor); await again(); })}>{newer.busy ? "Getting it…" : "Get the newer version"}</button></div></>
       : <><p>There are {count(p.total, "change")} here too, so the two have to be combined. Run this in a terminal, then check again:</p><Command text={`git -C "${p.path}" pull --no-rebase`} /><div className="buttons"><button onClick={again}>Check again</button></div></>}
   </section>;
-  if (!p.total) return <section className="pub-part"><p><Icon kind="done" color="#7fe0a8" /> <b>Everything is published already.</b> {place === "GitHub" ? "GitHub" : "The other side"} has the newest version.</p>{p.remote?.web && <p><a href={p.remote.web} target="_blank" rel="noopener noreferrer">{p.remote.web}</a></p>}</section>;
+  if (!p.total) return <section className="pub-part"><p className="pub-ok"><Icon kind="done" color="#7fe0a8" /> Everything is published already. {place === "GitHub" ? "GitHub" : "The other side"} has the newest version.</p>{p.remote?.web && <p><a href={p.remote.web} target="_blank" rel="noopener noreferrer">{p.remote.web}</a></p>}</section>;
   const risky = p.findings.some((f) => f.level === "stop");
   const go = () => send.run(async () => done(await post("publish", { sha: p.sha, seen: p.seen, accepted, ...(p.remote ? {} : { create: { name, visibility, about } }) }, floor)));
   return (
@@ -38,9 +38,9 @@ function Ready({ p, floor, main, again, done }: { p: PublishState; floor: number
       <p>This sends the {main} version of your project. Nothing leaves this computer before you press the button, and work you have not approved is never sent.</p>
       <section className="pub-part" aria-label="What is sent">
         <h3>What is sent</h3>
-        <p><b>{count(p.total, "change")}</b>, with {count(p.files, "file")} {p.remote ? "changed" : "in the project"}{p.remote ? <>, to <Where p={p} /></> : ""}.{p.total > 1 && !p.remote && " Older versions of your files go along."}</p>
+        <p>{p.remote ? <><b>{count(p.total, "change")}</b> in {count(p.files, "file")}, to <Where p={p} />.</> : <>The whole project: <b>{count(p.files, "file")}</b>, with {count(p.total, "saved change")}.{p.total > 1 && " Older versions of your files go along."}</>}</p>
         <ul className="pub-changes">{p.commits.slice(0, 5).map((c) => <li key={c.sha}>{c.title} <small>{ago(c.when)}</small></li>)}</ul>
-        {p.total > 5 && <details><summary>Show {p.total > p.commits.length ? `${p.commits.length - 5} more of ${p.total}` : `the other ${p.total - 5}`}</summary><ul className="pub-changes">{p.commits.slice(5).map((c) => <li key={c.sha}>{c.title} <small>{ago(c.when)}</small></li>)}</ul></details>}
+        {p.total > 5 && <details><summary>Show {p.commits.length - 5} more{p.total > p.commits.length && ` of ${p.total}`}</summary><ul className="pub-changes">{p.commits.slice(5).map((c) => <li key={c.sha}>{c.title} <small>{ago(c.when)}</small></li>)}</ul></details>}
       </section>
       {p.findings.length > 0 ? <section className={`pub-part pub-warn${risky ? " is-stop" : ""}`} aria-label="Warnings">
         <h3>{risky ? "Stop: this looks secret" : "Look at this first"}</h3>

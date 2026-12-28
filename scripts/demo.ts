@@ -21,7 +21,7 @@
 // versions and that have none. New projects go into the demo's own folder.
 // JECH_DEMO_PACE=0.3 makes everyone work faster.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -49,11 +49,14 @@ const day = 86_400_000, ago = (days: number) => Date.now() - days * day;
 // ---- A pretend GitHub ----
 
 // Nothing in the demo may reach the real one. The program that talks to GitHub
-// is a stand-in, and git finds every GitHub address in a folder here.
+// is a stand-in, and git's own program for web addresses leads to a folder here.
 const hub = join(dir, "github"), OWNER = "demo-owner";
-mkdirSync(join(dir, "bin")); mkdirSync(hub); mkdirSync(join(dir, "projects")); mkdirSync(join(dir, "work"));
+mkdirSync(join(dir, "bin")); mkdirSync(join(dir, "git")); mkdirSync(hub); mkdirSync(join(dir, "projects")); mkdirSync(join(dir, "work"));
 writeFileSync(join(dir, "bin", "gh"), `#!/bin/sh\ncase "$1 $2" in\n  "api user") echo ${OWNER};;\n  "repo create") [ -e "${hub}/\${3#*/}.git" ] && { echo "Name already exists on this account" >&2; exit 1; }; git init -q --bare "${hub}/\${3#*/}.git";;\n  *) echo "The demo does not use the real GitHub." >&2; exit 1;;\nesac\n`, { mode: 0o755 });
-Object.assign(process.env, { PATH: `${join(dir, "bin")}${delimiter}${process.env.PATH}`, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.file://${hub}/.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${OWNER}/` });
+const gitParts = execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim();
+for (const f of readdirSync(gitParts)) if (!/^git-remote-(https?|ftps?)$/.test(f)) symlinkSync(join(gitParts, f), join(dir, "git", f));
+for (const f of ["git-remote-http", "git-remote-https"]) writeFileSync(join(dir, "git", f), `#!/bin/sh\nwhile read -r line; do case "$line" in\n  capabilities) printf 'connect\\n\\n';;\n  "connect "*) printf '\\n'; exec "\${line#connect }" "${hub}/\${2##*/}";;\nesac; done\n`, { mode: 0o755 });
+Object.assign(process.env, { PATH: `${join(dir, "bin")}${delimiter}${process.env.PATH}`, GIT_EXEC_PATH: join(dir, "git") });
 const git = (repo: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=Demo", "-c", "user.email=demo@localhost", ...a], { cwd: repo, stdio: ["ignore", "pipe", "pipe"] });
 /** Put a project on the pretend GitHub as it was `back` changes ago. */
 function online(repo: string, name: string, back = 0) {
@@ -304,7 +307,7 @@ async function seed() {
   online(notesWeb.repo, "notes-web", 2);
   online(stars.repo, "star-map");
   const elsewhere = join(dir, "elsewhere");
-  execFileSync("git", ["clone", "-q", join(hub, "star-map.git"), elsewhere], { stdio: "ignore" });
+  execFileSync("git", ["clone", "-q", `https://github.com/${OWNER}/star-map.git`, elsewhere], { stdio: "ignore" });
   writeFileSync(join(elsewhere, "LICENSE"), "You may use this for anything.\n");
   git(elsewhere, "add", "-A"); git(elsewhere, "commit", "-qm", "Say who may use this"); git(elsewhere, "push", "-q", "origin", "HEAD:main");
 }
