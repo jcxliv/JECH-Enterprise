@@ -1,250 +1,219 @@
 import "pixi.js/unsafe-eval";
-import { Application, Container, Graphics, Text } from "pixi.js";
-import type { Activity, AgentState } from "../../../server/core/types.ts";
+import { Container, Sprite, WebGLRenderer } from "pixi.js";
+import type { AgentState } from "../../../server/core/types.ts";
+import type { Progress } from "../../../server/game/types.ts";
+import { onLooks } from "../game/looks.ts";
+import { fit } from "./font.ts";
+import { battery, beacon, boards, bookcase, cat, changing, decor, doorSign, nameSign, rewardOf, screenLight, stringLights, tank, thing, tray, trophyCase, type Thing } from "./furniture.ts";
+import { layouts } from "./layout.ts";
+import { Person } from "./people.ts";
+import { Pix } from "./pix.ts";
+import { texture } from "./texture.ts";
+import { paintLight, paintRooms, phaseOf, wallStrip, wallTone } from "./rooms.ts";
 
-// The floor, drawn in code at a small size and scaled up. Everything that
-// moves or lights up here reflects something the platform reported.
+// The floor. Movement and lights here always mean something the platform
+// reported, or the time of day. What people do on a break is clearly a break.
 
-const W = 480, H = 256, CORRIDOR = 113;
-interface Spot { x: number; y: number; door?: number; seated?: boolean }
-
-const desks: Record<string, Spot> = {
-  Morgan: { x: 60, y: 60, door: 60, seated: true },
-  Quinn: { x: 330, y: 60, door: 330, seated: true },
-  Robin: { x: 84, y: 176, seated: true },
-  Sam: { x: 204, y: 176, seated: true },
-};
-const table: Record<string, Spot> = {
-  Morgan: { x: 174, y: 62, door: 200 }, Robin: { x: 226, y: 62, door: 200 }, Sam: { x: 200, y: 48, door: 200 },
-};
-const sofa: Record<string, Spot> = {
-  Robin: { x: 296, y: 212, seated: true }, Sam: { x: 318, y: 212, seated: true }, Quinn: { x: 340, y: 212, seated: true },
-};
-function spotFor(a: AgentState): Spot {
-  if (a.activity === "meeting" && table[a.name]) return table[a.name]!;
-  if (a.activity === "idle" && a.taskId === null && sofa[a.name]) return sofa[a.name]!;
-  return desks[a.name] ?? { x: 240, y: CORRIDOR };
+export interface SceneData {
+  agents: AgentState[]; power: number | null; paused: boolean; finished: number; waiting: number;
+  name?: string; who?: string | null; progress?: Progress;
 }
+export interface FloorScene {
+  update(d: SceneData): void;
+  /** Everyone who is free gathers for a moment. */
+  celebrate(): void;
+  /** A small moment at one person's desk. */
+  finished(name: string): void;
+  destroy(): void;
+}
+// What each kind of work looks like on a monitor.
+const SCREEN: Partial<Record<AgentState["activity"], string>> = { thinking: "#93a0ee", reading: "#6fc4f0", writing: "#7fe0a8", running: "#cf97f0", reviewing: "#b39bff", waiting: "#ff9a70" };
+const CONFETTI = ["#ffcb5c", "#ff8a8a", "#8be0b0", "#8cc4ff", "#d9a8ff", "#fff3d8"];
 
-const looks: Record<string, { hair: number; skin: number; shirt: number; legs: number }> = {
-  Morgan: { hair: 0x3a2a3f, skin: 0xd9a27c, shirt: 0xc8553d, legs: 0x2f3350 },
-  Robin: { hair: 0xd98a3a, skin: 0xf0c6a0, shirt: 0x3f8f7a, legs: 0x3a4468 },
-  Sam: { hair: 0x1f2233, skin: 0x8f5f45, shirt: 0xe0b145, legs: 0x4a3a55 },
-  Quinn: { hair: 0xb9bfd0, skin: 0xe6b48f, shirt: 0x6a5fb5, legs: 0x2a2f48 },
-};
-
-const icons: Record<Exclude<Activity, "idle">, { color: number; map: string[] }> = {
-  thinking: { color: 0x59617f, map: [".......", ".......", ".......", "#..#..#", ".......", ".......", "......."] },
-  reading: { color: 0x2f6f9f, map: [".......", "###.###", "#..#..#", "#..#..#", "#..#..#", "###.###", "...#..."] },
-  writing: { color: 0x2f7f5f, map: [".....#.", "....###", "...###.", "..###..", ".###...", ".##....", "#......"] },
-  running: { color: 0x8a4fa0, map: [".......", "#......", ".#.....", "..#....", ".#.....", "#..####", "......."] },
-  meeting: { color: 0x2f6f9f, map: ["######.", "#....#.", "#.##.#.", "#....#.", "######.", ".##....", ".#....."] },
-  reviewing: { color: 0x6a4fb5, map: [".###...", "#...#..", "#...#..", "#...#..", ".####..", "....##.", ".....##"] },
-  waiting: { color: 0xd0402f, map: ["..##...", "..##...", "..##...", "..##...", ".......", "..##...", "..##..."] },
+const sprite = (t: Thing, x: number, y: number, z = y): Sprite => {
+  const s = new Sprite(texture(t.pix));
+  s.position.set(x - t.x, y - t.y); s.zIndex = z;
+  return s;
 };
 
-const box = (g: Graphics, x: number, y: number, w: number, h: number, c: number) => g.rect(x, y, w, h).fill(c);
-
-function drawRooms(): Graphics {
-  const g = new Graphics();
-  box(g, 0, 0, W, H, 0x1a1e33);
-  const planks = (x: number, y: number, w: number, h: number, a: number, b: number) => {
-    box(g, x, y, w, h, a);
-    for (let i = 0; i < h; i += 8) { box(g, x, y + i, w, 1, b); for (let j = (i / 8) % 2 ? 12 : 30; j < w; j += 36) box(g, x + j, y + i, 1, 8, b); }
-  };
-  const tiles = (x: number, y: number, w: number, h: number, a: number, b: number) => {
-    box(g, x, y, w, h, a);
-    for (let i = 0; i < h; i += 12) for (let j = (i / 12) % 2 ? 12 : 0; j < w; j += 24) box(g, x + j, y + i, Math.min(12, w - j), Math.min(12, h - i), b);
-  };
-  planks(4, 26, 112, 74, 0x9a6a48, 0x875a3c);
-  tiles(120, 26, 160, 74, 0x3b6470, 0x365c68);
-  planks(284, 26, 112, 74, 0x7d6a8f, 0x6f5d80);
-  planks(400, 26, 76, 74, 0x8a5f3f, 0x784f33);
-  tiles(4, 104, 472, 148, 0xb9a88a, 0xb09e80);
-  tiles(272, 178, 92, 60, 0x4c7a66, 0x46715e);
-  box(g, 384, 150, 92, 102, 0x2b3150);
-  // Walls with windows showing the night outside.
-  for (const [x, w] of [[4, 112], [120, 160], [284, 112], [400, 76]] as const) {
-    box(g, x, 4, w, 22, 0x4a5278); box(g, x, 24, w, 2, 0x363d5e);
-    for (let i = x + 10; i + 18 <= x + w - 6; i += 30) {
-      box(g, i, 7, 18, 13, 0x2a3052); box(g, i + 1, 8, 16, 11, 0x10142a);
-      box(g, i + 4, 10, 1, 1, 0xfff2c0); box(g, i + 11, 13, 1, 1, 0xfff2c0); box(g, i + 8, 16, 2, 3, 0x39406a);
-    }
-  }
-  box(g, 116, 4, 4, 100, 0x363d5e); box(g, 280, 4, 4, 100, 0x363d5e); box(g, 396, 4, 4, 100, 0x363d5e);
-  // The corridor wall, with a doorway into each room.
-  const doors = [60, 200, 330, 436];
-  for (const d of doors) box(g, d - 12, 98, 24, 6, 0xb9a88a);
-  let from = 4;
-  for (const d of [...doors, W + 8]) { const to = Math.min(d - 12, W - 4); box(g, from, 98, to - from, 6, 0x4a5278); from = d + 12; }
-  box(g, 380, 146, 96, 4, 0x4a5278); box(g, 380, 146, 4, 106, 0x4a5278);
-  return g;
-}
-function plant(x: number, y: number): Graphics {
-  const g = new Graphics();
-  box(g, -4, -6, 8, 6, 0xb0583a); box(g, -2, -14, 4, 8, 0x3f8f5a); box(g, -6, -12, 4, 5, 0x4fa56a); box(g, 2, -13, 5, 5, 0x57b374);
-  g.position.set(x, y); g.zIndex = y; return g;
-}
-function desk(x: number, y: number): { base: Graphics; screen: Graphics } {
-  const base = new Graphics();
-  box(base, -22, 0, 44, 5, 0xc79a68); box(base, -22, 5, 44, 9, 0x94683f); box(base, -20, 14, 3, 5, 0x6d4a2c); box(base, 17, 14, 3, 5, 0x6d4a2c);
-  box(base, 8, -9, 13, 10, 0x2a2f48); box(base, 13, 1, 3, 2, 0x2a2f48); box(base, -19, -1, 5, 2, 0xf4efe0);
-  const screen = new Graphics();
-  base.position.set(x, y + 6); base.zIndex = y + 8; screen.position.set(x + 9, y - 2); screen.zIndex = y + 9;
-  return { base, screen };
-}
-
-class Person {
-  readonly body = new Container();
-  readonly tag: Text;
-  private readonly g = new Graphics();
-  private readonly bubble = new Graphics();
-  private path: Spot[] = [];
-  private at: Spot;
-  private clock = Math.random() * 10;
-  state: AgentState;
-  constructor(state: AgentState) {
-    this.state = state;
-    this.at = spotFor(state);
-    this.body.position.set(this.at.x, this.at.y);
-    this.body.addChild(this.g, this.bubble);
-    this.tag = new Text({ text: state.name, style: { fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: 12, fontWeight: "600", fill: 0xffffff, stroke: { color: 0x1a1e33, width: 3 } }, resolution: 2 });
-    this.tag.anchor.set(0.5, 0);
-  }
-  update(state: AgentState, jump: boolean) {
-    this.state = state;
-    const to = spotFor(state);
-    if (to === this.at) return;
-    this.path = jump ? [to] : route({ x: this.body.x, y: this.body.y, door: this.body.y < 100 ? this.at.door : undefined }, to);
-    if (jump) { this.body.position.set(to.x, to.y); this.path = []; }
-    this.at = to;
-  }
-  tick(seconds: number, calm: boolean) {
-    this.clock += seconds;
-    const next = this.path[0];
-    let step = 0;
-    if (next) {
-      const dx = next.x - this.body.x, dy = next.y - this.body.y, d = Math.hypot(dx, dy), move = 75 * seconds;
-      if (d <= move) { this.body.position.set(next.x, next.y); this.path.shift(); }
-      else this.body.position.set(this.body.x + (dx / d) * move, this.body.y + (dy / d) * move);
-      step = Math.floor(this.clock * 8) % 2 ? 1 : -1;
-    }
-    const seated = !next && !!this.at.seated;
-    this.draw(step, seated, calm);
-    this.body.zIndex = this.body.y + (seated && this.at.y === 212 ? 6 : 0);
-  }
-  private draw(step: number, seated: boolean, calm: boolean) {
-    const c = looks[this.state.name] ?? looks.Robin!, g = this.g.clear(), a = this.state.activity;
-    const busy = !calm && !step;
-    const hands = busy && (a === "writing" || a === "running") ? Math.floor(this.clock * 9) % 2 : 0;
-    const y = seated ? 4 : 0;
-    if (!seated) { box(g, -4, -6 + (step > 0 ? 1 : 0), 3, 6 - (step > 0 ? 1 : 0), c.legs); box(g, 1, -6 + (step < 0 ? 1 : 0), 3, 6 - (step < 0 ? 1 : 0), c.legs); }
-    else box(g, -4, -4, 8, 4, c.legs);
-    box(g, -5, -15 + y, 10, 9, c.shirt);
-    const raised = !step && a === "waiting";
-    box(g, -7, -14 + y + hands, 2, 7, c.shirt); box(g, -7, -8 + y + hands, 2, 2, c.skin);
-    if (raised) { box(g, 5, -23 + y, 2, 10, c.shirt); box(g, 5, -25 + y, 2, 3, c.skin); }
-    else { box(g, 5, -14 + y + (1 - hands), 2, 7, c.shirt); box(g, 5, -8 + y + (1 - hands), 2, 2, c.skin); }
-    box(g, -5, -24 + y, 10, 9, c.skin); box(g, -6, -26 + y, 12, 4, c.hair); box(g, -6, -23 + y, 2, 5, c.hair); box(g, 4, -23 + y, 2, 5, c.hair);
-    const blink = a === "idle" || (!calm && this.clock % 4 < 0.12);
-    box(g, -3, -20 + y, 2, blink ? 1 : 2, 0x23263a); box(g, 1, -20 + y, 2, blink ? 1 : 2, 0x23263a);
-
-    const b = this.bubble.clear();
-    if (a === "idle" || step) return;
-    const icon = icons[a], bob = !calm && a === "waiting" && Math.floor(this.clock * 3) % 2 ? -1 : 0;
-    b.position.set(8, -40 + y + bob);
-    box(b, 0, 0, 13, 13, 0x23263a); box(b, 1, 1, 11, 11, 0xfffaf0); box(b, 1, 13, 3, 2, 0x23263a);
-    icon.map.forEach((row, i) => [...row].forEach((p, j) => { if (p === "#" && (a !== "thinking" || calm || Math.floor(this.clock * 3) % 4 > j / 3 - 1)) box(b, 3 + j, 3 + i, 1, 1, icon.color); }));
-  }
-}
-function route(from: Spot, to: Spot): Spot[] {
-  if (from.door !== undefined && from.door === to.door) return [to];
-  const out = from.door !== undefined ? [{ x: from.door, y: from.y }, { x: from.door, y: CORRIDOR }] : [{ x: from.x, y: CORRIDOR }];
-  const back = to.door !== undefined ? [{ x: to.door, y: CORRIDOR }, { x: to.door, y: to.y }] : [{ x: to.x, y: CORRIDOR }];
-  return [...out, ...back, to];
-}
-
-export interface SceneData { agents: AgentState[]; power: number | null; paused: boolean; finished: number; waiting: number }
-
-export async function createScene(host: HTMLElement): Promise<{ update(d: SceneData): void; destroy(): void }> {
-  const app = new Application();
-  await app.init({ background: 0x1a1e33, antialias: false, autoDensity: true, resolution: window.devicePixelRatio || 1, preference: "webgl" });
-  host.appendChild(app.canvas);
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const world = new Container(), stuff = new Container(), labels = new Container(), live = new Graphics();
+/** `place` is told where each person stands, in hundredths of the picture. */
+export async function createScene(host: HTMLElement, kind: keyof typeof layouts, place: (name: string, x: number, y: number) => void): Promise<FloorScene> {
+  const layout = layouts[kind], { w: W, h: H } = layout, room = layout.rooms.find((r) => r.id === "open")!, hall = layout.rooms.find((r) => r.id === "meeting")!;
+  const renderer = new WebGLRenderer();
+  await renderer.init({ background: "#40305c", antialias: false, width: W, height: H });
+  const canvas = renderer.canvas as HTMLCanvasElement;
+  host.appendChild(canvas);
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const stage = new Container(), world = new Container(), stuff = new Container(), over = new Container();
   stuff.sortableChildren = true;
-  world.addChild(drawRooms(), live, stuff);
-  app.stage.addChild(world, labels);
+  stage.addChild(world);
 
-  const screens = new Map<string, Graphics>();
-  for (const [name, s] of Object.entries(desks)) { const d = desk(s.x, s.y); screens.set(name, d.screen); stuff.addChild(d.base, d.screen); }
-  const big = new Graphics();
-  box(big, -20, 0, 40, 10, 0xc79a68); box(big, -20, 10, 40, 5, 0x94683f); box(big, -8, 2, 7, 5, 0xf4efe0); box(big, 3, 4, 6, 4, 0xf4efe0);
-  big.position.set(200, 68); big.zIndex = 70;
-  const couch = new Graphics();
-  box(couch, 0, 0, 72, 12, 0x8c3f4a); box(couch, 0, 10, 72, 10, 0xa84f5c); box(couch, -4, 4, 6, 17, 0x8c3f4a); box(couch, 70, 4, 6, 17, 0x8c3f4a);
-  couch.position.set(282, 196); couch.zIndex = 200;
-  stuff.addChild(big, couch, plant(108, 96), plant(130, 40), plant(272, 40), plant(14, 246), plant(372, 170), plant(292, 40));
+  const ground = new Pix(W, H), light = new Pix(W, H);
+  const groundSprite = new Sprite(texture(ground)), lightSprite = new Sprite(texture(light));
+  lightSprite.blendMode = "multiply";
+  world.addChild(groundSprite, stuff, lightSprite, over);
 
-  const caption = (text: string, x: number, y: number) => {
-    const t = new Text({ text, style: { fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: 11, letterSpacing: 1, fill: 0xe9e2cf, stroke: { color: 0x1a1e33, width: 3 } }, resolution: 2 });
-    t.anchor.set(0.5, 0); labels.addChild(t); return { t, x, y };
+  let data: SceneData = { agents: [], power: null, paused: false, finished: 0, waiting: 0 };
+  let now = new Date(), clock = 0, dirty = true, party = 0;
+  const has = (reward: string) => { const r = data.progress?.rewards.find((x) => x.id === reward); return !!r && data.progress!.floor.level >= r.level; };
+  const shown = (id: string) => { const r = rewardOf[id]; return !r || (r === "locked" ? !has("arcade") : has(r)); };
+
+  // Walls people can walk behind.
+  for (const r of layout.rooms) if (r.id === "open" || r.door || r.sign) {
+    const strip = new Sprite(texture(wallStrip(layout, r)));
+    strip.position.set(0, r.y - 4); strip.zIndex = r.y + r.wall;
+    stuff.addChild(strip);
+    if (r.sign && r.id !== "arcade") { const t = doorSign(r.sign), x = r.door ?? r.x + r.w / 2; stuff.addChild(sprite(t, Math.max(r.x + t.x, Math.min(r.x + r.w - t.x, x)), r.y - 1, r.y + r.wall + 0.4)); }
+  }
+  for (const d of layout.doors) stuff.addChild(sprite(doorSign(d.sign), d.x, room.y - 1, room.y + room.wall + 0.4));
+
+  /** Drawings that change now and then. Each is redrawn only when its key does. */
+  const slots = new Map<string, { key: string; sprite: Sprite }>();
+  const slot = (id: string, key: string, draw: () => Thing | null, x: number, y: number, z = y, into = stuff) => {
+    const old = slots.get(id);
+    if (old?.key === key) return;
+    dirty = true;
+    if (old) { old.sprite.destroy({ texture: true, textureSource: true }); slots.delete(id); }
+    const t = draw();
+    if (!t) return;
+    const s = sprite(t, x, y, z);
+    into.addChild(s); slots.set(id, { key, sprite: s });
   };
-  const captions = [caption("MANAGER", 60, 106), caption("MEETING", 200, 106), caption("REVIEW", 330, 106), caption("ARCHIVE", 436, 106), caption("POWER", 430, 236)];
+  const cells = () => (data.power === null ? 8 : Math.round(Math.max(0, 1 - data.power / 100) * 8));
+  const refresh = () => {
+    const p = data.progress, earned = p?.trophies.filter((t) => t.earnedAt).length ?? 0, n = cells();
+    layout.things.forEach((t, i) => { if (!changing.has(t.id)) slot(`${t.id}${i}`, String(shown(t.id)), () => (shown(t.id) ? thing(t.id) : null), t.x, t.y); });
+    const spot = (id: string) => layout.things.find((t) => t.id === id)!;
+    slot("case", `${has("case")}${earned}`, () => (has("case") ? trophyCase(earned, p!.trophies.length) : null), spot("case").x, spot("case").y);
+    slot("shelf", String(data.finished), () => bookcase(data.finished), layout.shelf.x, layout.shelf.y);
+    slot("tray", String(data.waiting), () => tray(data.waiting), layout.tray.x, layout.tray.y);
+    const color = data.paused ? "#8a86a8" : data.power === null ? "#5fa8b8" : n <= 2 ? "#ee5a4a" : n <= 4 ? "#f2b04a" : "#6fd08a";
+    slot("battery", `${n}${color}`, () => battery(n, color), layout.battery.x, layout.battery.y);
+    slot("name", `${data.name}${has("gold")}`, () => (data.name ? nameSign(fit(data.name, layout.sign.w - 12), layout.sign.w, has("gold")) : null), layout.sign.x, layout.sign.y, room.y + room.wall + 0.3);
+    slot("paused", String(data.paused), () => (data.paused ? nameSign("Paused", 56, false) : null), hall.x + hall.w / 2, hall.y + hall.wall + 12, 0, over);
+    const arcade = layout.rooms.find((r) => r.id === "arcade")!;
+    slot("boards", String(has("arcade")), () => (has("arcade") ? doorSign(arcade.sign!) : boards(p?.rewards.find((r) => r.id === "arcade")?.level)), arcade.door!, has("arcade") ? arcade.y - 1 : arcade.y + arcade.wall, arcade.y + arcade.wall + 0.4);
+  };
+  let lightKey = "", groundKey = "";
+  const repaint = () => {
+    const phase = phaseOf(now.getHours()), evening = phase !== "day";
+    // A desk lamp is on only while its owner is working there.
+    const lit = [...people.values()].filter((p) => p.working).map((p) => ({ x: p.home.x, y: p.home.y + 2, r: 34 }));
+    // The power meter, and the lamp over the papers when something waits, give their own light.
+    lit.push({ x: layout.battery.x, y: layout.battery.y - 24, r: 44 });
+    if (data.waiting) lit.push({ x: layout.beacon.x, y: layout.beacon.y + 6, r: 34 });
+    if (has("lights") && evening && !data.paused) for (let x = room.x + 12; x < room.x + room.w; x += 24) lit.push({ x, y: room.y + 5, r: 22 });
+    const lk = `${phase}${data.paused}${lit.map((l) => `${l.x},${l.y}`).join()}`, gk = `${phase}${has("arcade")}${has("garden")}${!!data.progress}`;
+    if (gk !== groundKey) {
+      groundKey = gk; dirty = true;
+      const p = paintRooms(layout, phase, has);
+      for (const t of layout.things) if (shown(t.id)) p.shadow(t.x + 1, t.y - 1, Math.round(thingWidth(t.id) / 2) - 1, 3);
+      p.shadow(layout.shelf.x, layout.shelf.y - 1, 30, 3).shadow(layout.tray.x, layout.tray.y - 1, 12, 3).shadow(layout.battery.x, layout.battery.y - 1, 16, 3);
+      ground.c.drawImage(p.canvas, 0, 0); groundSprite.texture.source.update();
+    }
+    if (lk !== lightKey) { lightKey = lk; dirty = true; paintLight(light, layout, phase, data.paused, lit); renderer.background.color = wallTone(phase, data.paused); lightSprite.texture.source.update(); }
+    for (const p of people.values()) { const c = p.working ? SCREEN[p.state.activity] : undefined; slot(`screen${p.state.name}`, c ?? "", () => (c ? screenLight(c) : null), p.home.x, p.home.y + 9, p.home.y + 9.1); }
+    for (const [i, d] of layout.decor.entries()) slot(`decor${i}`, d.id === "clock" ? `${now.getHours()}:${now.getMinutes()}` : "", () => decor(d.id, now), d.x, d.y, (d.y > room.y ? room.y + room.wall : 0) + 0.1);
+    layout.rooms.forEach((r) => { if (r.id === "open") slot("lights", `${has("lights")}${evening && !data.paused}`, () => (has("lights") ? stringLights(r.w, evening && !data.paused) : null), r.x, r.y + 2, r.y + r.wall + 0.2); });
+  };
+  const widths = new Map<string, number>();
+  const thingWidth = (id: string) => { let w = widths.get(id); if (!w) widths.set(id, (w = changing.has(id) ? 34 : thing(id).pix.canvas.width - 4)); return w; };
+
+  const beaconOff = texture(beacon(false).pix), beaconOn = texture(beacon(true).pix);
+  const lampSprite = new Sprite(beaconOff);
+  lampSprite.position.set(layout.beacon.x - 10, layout.beacon.y - 10); lampSprite.zIndex = layout.beacon.y + 14;
+  stuff.addChild(lampSprite);
 
   const people = new Map<string, Person>();
-  let data: SceneData = { agents: [], power: null, paused: false, finished: 0, waiting: 0 };
-  let scale = 1, clock = 0;
+  const speck = texture(new Pix(1, 1).box(0, 0, 1, 1, "#ffffff"));
+  const bits: { s: Sprite; vx: number; vy: number; life: number }[] = [];
+  const burst = (x: number, y: number, n: number, speed: number, life: number) => {
+    for (let i = 0; i < n; i++) {
+      const s = new Sprite(speck), a = Math.random() * Math.PI * 2;
+      s.width = i % 3 ? 3 : 2; s.height = i % 2 ? 2 : 3; s.tint = CONFETTI[i % CONFETTI.length]!; s.position.set(x, y);
+      over.addChild(s); bits.push({ s, vx: Math.cos(a) * speed * Math.random(), vy: -speed * (0.5 + Math.random()), life: life * (0.6 + Math.random() * 0.4) });
+    }
+  };
 
-  const drawLive = () => {
-    const g = live.clear();
-    // Archive: one book per finished task.
-    for (let s = 0; s < 3; s++) {
-      box(g, 406, 34 + s * 17, 64, 15, 0x5a3b24); box(g, 408, 36 + s * 17, 60, 11, 0x3d2716);
-      for (let i = 0; i < 12; i++) if (s * 12 + i < data.finished) box(g, 409 + i * 5, 37 + s * 17 + (i % 3 === 0 ? 1 : 0), 4, 10 - (i % 3 === 0 ? 1 : 0), [0xc8553d, 0xe0b145, 0x3f8f7a, 0x6a8fd0][i % 4]!);
-    }
-    // Review room: a paper for everything waiting on the owner.
-    box(g, 364, 60, 26, 14, 0x94683f); box(g, 364, 58, 26, 3, 0xc79a68);
-    for (let i = 0; i < Math.min(data.waiting, 6); i++) box(g, 370, 56 - i * 2, 14, 2, i % 2 ? 0xe4ddc8 : 0xfffaf0);
-    const lit = data.waiting > 0 && (still.matches || Math.floor(clock * 2) % 2 === 0);
-    box(g, 374, 32, 6, 6, lit ? 0xffb03a : 0x59506a);
-    // Power meter: what is left of the plan, when Claude reports it.
-    box(g, 412, 160, 36, 72, 0x161a2e); box(g, 414, 162, 32, 68, 0x3a4166);
-    const left = data.power === null ? 1 : Math.max(0, 1 - data.power / 100), n = Math.round(left * 8);
-    for (let i = 0; i < 8; i++) box(g, 417, 222 - i * 8, 26, 6, i < n ? (data.paused ? 0x7a7f98 : data.power === null ? 0x4f8f9a : n <= 2 ? 0xd0402f : n <= 4 ? 0xe0a23a : 0x57b374) : 0x22273f);
-    for (const [name, screen] of screens) {
-      const a = data.agents.find((x) => x.name === name)?.activity ?? "idle";
-      const p = people.get(name), home = p && Math.abs(p.body.x - desks[name]!.x) < 2 && Math.abs(p.body.y - desks[name]!.y) < 2;
-      box(screen.clear(), 0, 0, 11, 8, home && a !== "idle" ? { thinking: 0x7f8fd0, reading: 0x6fb8e0, writing: 0x6fd09f, running: 0xc08fe0, reviewing: 0xa58ff0, waiting: 0xf08a6a, meeting: 0x39406a }[a] : 0x39406a);
-    }
-  };
   const resize = () => {
-    const w = Math.max(host.clientWidth, 200);
-    scale = w / W;
-    app.renderer.resize(w, Math.round(H * scale));
-    world.scale.set(scale);
-    labels.visible = scale > 1.05;
+    const css = Math.max(host.clientWidth, 200), real = Math.round(css * devicePixelRatio), whole = Math.max(1, Math.floor(real / W)), spare = real / whole - W;
+    // Whole-number scaling keeps pixels crisp. When the leftover would be too
+    // wide, draw one size up and let the browser shrink the picture evenly.
+    const exact = spare >= 0 && spare <= W * 0.07, scale = exact ? whole : Math.ceil(real / W);
+    renderer.resize(exact ? real : W * scale, H * scale);
+    canvas.style.width = `${css}px`; canvas.style.height = `${exact ? (H * scale) / devicePixelRatio : (css * H) / W}px`;
+    world.scale.set(scale); world.x = exact ? Math.floor(spare / 2) * scale : 0;
+    margin = exact ? spare / 2 : 0; dirty = true;
+    for (const p of people.values()) p.moved = true;
   };
+  let margin = 0;
   const observer = new ResizeObserver(resize);
   observer.observe(host);
   resize();
-  app.ticker.add((t) => {
-    const dt = Math.min(t.deltaMS / 1000, 0.1);
+
+  const frame = (dt: number) => {
     clock += dt;
-    for (const p of people.values()) { p.tick(dt, still.matches); p.tag.position.set(p.body.x * scale, (p.body.y + (p.body.y === 212 ? 8 : desks[p.state.name]?.y === p.body.y ? 26 : 3)) * scale); }
-    for (const c of captions) c.t.position.set(c.x * scale, c.y * scale);
-    drawLive();
-  });
+    const still = motion.matches, minute = new Date();
+    if (minute.getMinutes() !== now.getMinutes() || minute.getHours() !== now.getHours()) { now = minute; repaint(); }
+    if (party && clock > party) { party = 0; for (const p of people.values()) p.send(null, still); }
+    let desks = false;
+    for (const p of people.values()) {
+      const was = p.working;
+      if (p.tick(dt, clock, still, data.paused, data.who === p.state.name)) dirty = true;
+      if (p.working !== was) desks = true;
+      if (p.moved) { p.moved = false; place(p.state.name, ((p.x + margin) / (W + margin * 2)) * 100, (p.y / H) * 100); }
+    }
+    if (desks) repaint();
+    const on = data.waiting > 0 && (still || Math.floor(clock * 1.6) % 2 === 0), face = on ? beaconOn : beaconOff;
+    if (lampSprite.texture !== face) { lampSprite.texture = face; dirty = true; }
+    if (has("tank")) { const f = still ? 5 : Math.floor(clock * 1.5) % 40, t = layout.things.find((x) => x.id === "tank")!; slot("tank", `${f}/${data.progress!.merged.goals}`, () => tank(data.progress!.merged.goals, f), t.x, t.y); }
+    if (has("cat")) { const f = still ? 0 : [0, 0, 1, 1, 0, 0, 1, 1, 0, 2, 0, 3][Math.floor(clock * 1.2) % 12]!, t = layout.things.find((x) => x.id === "cat")!; slot("cat", String(f), () => cat(f), t.x, t.y); }
+    for (let i = bits.length - 1; i >= 0; i--) {
+      const b = bits[i]!; dirty = true;
+      b.life -= dt; b.vy += 90 * dt; b.s.x += b.vx * dt; b.s.y += Math.min(b.vy, 34) * dt;
+      if (b.life <= 0) { b.s.destroy(); bits.splice(i, 1); }
+    }
+    if (dirty) { dirty = false; renderer.render(stage); }
+  };
+  // A light loop: a look 30 times a second while someone walks and 15 otherwise,
+  // a redraw only when something changed, and nothing while the tab is hidden.
+  let timer = 0, last = performance.now();
+  const loop = () => {
+    const t = performance.now(), dt = Math.min((t - last) / 1000, 0.1);
+    last = t; frame(dt);
+    timer = window.setTimeout(loop, bits.length || [...people.values()].some((p) => p.walking) ? 33 : 66);
+  };
+  const wake = () => { clearTimeout(timer); last = performance.now(); if (!document.hidden) loop(); };
+  document.addEventListener("visibilitychange", wake);
+  const forget = onLooks(() => { for (const p of people.values()) p.redress(); dirty = true; });
+  wake();
 
   return {
     update(d) {
       data = d;
-      for (const a of d.agents) {
-        const p = people.get(a.name);
-        if (p) p.update(a, still.matches || document.hidden);
-        else { const n = new Person(a); people.set(a.name, n); stuff.addChild(n.body); labels.addChild(n.tag); }
-      }
+      const jump = motion.matches || document.hidden;
+      d.agents.forEach((a, i) => {
+        let p = people.get(a.name);
+        if (!p) { p = new Person(a, layout, i); people.set(a.name, p); stuff.addChild(p.body); over.addChild(p.tag, p.bubble); }
+        else p.update(a, jump);
+      });
+      refresh(); repaint(); dirty = true;
     },
-    destroy() { observer.disconnect(); app.destroy(true, { children: true }); },
+    celebrate() {
+      party = clock + 6.5;
+      for (const p of people.values()) if (p.state.activity === "idle") p.send(layout.party[p.state.name] ?? null, motion.matches || document.hidden);
+      if (!motion.matches) { for (const at of [0.25, 0.45, 0.65]) burst(W * at, layout.corridor - 6, 36, 75, 4); }
+    },
+    finished(name) {
+      const p = people.get(name);
+      if (!p) return;
+      p.cheer(clock);
+      if (!motion.matches) burst(p.home.x, p.home.y - 26, 12, 34, 1.4);
+    },
+    destroy() {
+      clearTimeout(timer); observer.disconnect(); forget(); document.removeEventListener("visibilitychange", wake);
+      for (const p of people.values()) p.redress();
+      stage.destroy({ children: true, texture: true, textureSource: true }); renderer.destroy(true);
+    },
   };
 }

@@ -181,6 +181,8 @@ export class Store {
   pending(floorId: number): ApprovalRow[] {
     return this.all<any>("SELECT * FROM approvals WHERE floor_id = ? AND status = 'pending' ORDER BY id", floorId).map(this.toApproval);
   }
+  /** Tasks that were ever handed to the owner as stuck. */
+  blockedTasks(floorId: number): number[] { return this.all<{ id: number }>("SELECT DISTINCT task_id AS id FROM approvals WHERE floor_id = ? AND kind = 'blocked' AND task_id IS NOT NULL", floorId).map((r) => r.id); }
   closeApproval(id: number, status: "approved" | "refused" | "expired", answer = ""): void {
     if (this.approval(id).status !== "pending") throw new Error("this request was already answered");
     this.patch("approvals", id, { status, answer });
