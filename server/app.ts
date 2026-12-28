@@ -51,7 +51,10 @@ export class App {
   private state() {
     const { store } = this.deps;
     const row = store.activeFloor();
-    if (!row) return { floor: null, sandboxed: this.deps.sandboxed, problem: this.problem };
+    if (!row) return { floor: null, sandboxed: this.deps.sandboxed, problem: this.problem, past: store.pastFloors().map((f) => {
+      const p = progress(store, f.id);
+      return { id: f.id, name: f.name, repo: f.repo, level: p.floor.level, merged: p.merged.goals };
+    }) };
     const goal = store.lastGoal(row.id) ?? null, mission = store.activeMission(row.id) ?? null;
     return {
       floor: row, sandboxed: this.deps.sandboxed, problem: this.problem, goal, mission: mission && this.missionView(mission), lastMission: store.lastMission(row.id) ?? null, progress: progress(store, row.id),
@@ -134,6 +137,7 @@ export class App {
     const text = (name: string) => String(body[name] ?? "").trim();
 
     if (path === "floors") await this.addFloor({ repo: text("repo"), name: text("name"), test: text("testCommand"), setup: text("setupCommand"), model: text("model") });
+    else if (/^floors\/\d+\/open$/.test(path)) await this.reopen(Number(path.split("/")[1]));
     else if (path === "floor/leave") await this.leaveFloor();
     else if (path === "floor/settings") this.changeSettings(body);
     else if (/^goals\/\d+\/undo$/.test(path)) await floor().undoGoal(Number(path.split("/")[1]));
@@ -153,11 +157,14 @@ export class App {
   }
 
   private async addFloor(f: { repo: string; name: string; test: string; setup: string; model: string }): Promise<void> {
-    if (this.deps.store.activeFloor()) throw new Error("this version has one floor; leave the current one first");
+    this.assertNoFloor();
     if (!f.repo) throw new Error("enter the folder of a git repository");
     if (!f.test) throw new Error("enter the command that runs your tests; it is how work gets checked");
     if (!["haiku", "sonnet", "opus"].includes(f.model)) throw new Error("choose a model");
     const repo = await Repo.open(f.repo.replace(/^~(?=\/|$)/, homedir()));
+    // A project keeps one floor for life, so its history and XP come back with it.
+    const known = this.deps.store.floorFor(repo.path);
+    if (known) return this.reopen(known.id, { ...(f.name ? { name: f.name } : {}), test_command: f.test, setup_command: f.setup, model: f.model });
     const row = this.deps.store.addFloor({ name: f.name || repo.path.split("/").pop()!, repo: repo.path, main_branch: repo.main, test_command: f.test, setup_command: f.setup, model: f.model });
     await this.open(row);
   }
@@ -171,10 +178,24 @@ export class App {
     if (change.model !== undefined && !["haiku", "sonnet", "opus"].includes(change.model)) throw new Error("choose a model");
     this.deps.store.updateFloor(row.id, change);
   }
+  private assertNoFloor(): void {
+    if (this.deps.store.activeFloor()) throw new Error("this version has one floor open at a time; leave the current one first");
+  }
+  private async reopen(id: number, changes: Partial<Pick<FloorRow, "name" | "test_command" | "setup_command" | "model">> = {}): Promise<void> {
+    this.assertNoFloor();
+    const { store } = this.deps, row = store.floor(id);
+    let main = row.main_branch;
+    try { await Repo.open(row.repo, main); }
+    // The branch may have been renamed since. The project's current one takes its place.
+    catch { main = (await Repo.open(row.repo)).main; }
+    store.updateFloor(id, { ...changes, main_branch: main, archived: 0 });
+    try { await this.open(store.floor(id)); }
+    catch (err) { store.updateFloor(id, { archived: 1 }); throw err; }
+  }
   private async leaveFloor(): Promise<void> {
     const row = this.deps.store.activeFloor();
     if (!row) return;
-    if (this.deps.store.activeGoal(row.id)) throw new Error("finish or stop the current goal first");
+    if (this.deps.store.activeGoal(row.id) || this.deps.store.activeMission(row.id)) throw new Error("finish or stop the current work first");
     await this.project.close();
     await this.floor?.close();
     this.floor = undefined;

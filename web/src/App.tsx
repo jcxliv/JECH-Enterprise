@@ -25,7 +25,7 @@ export function App() {
       {!up && <p className="banner bad" role="status">Connection lost. Restart JECH Enterprise in your terminal; your work is saved.</p>}
       {!state.sandboxed && <p className="banner">Agents will ask you before every shell command, because <code>socat</code> is missing. Run <code>sudo apt-get install socat</code>, then restart.</p>}
       {state.problem && <p className="banner bad">{state.problem}</p>}
-      {state.floor ? <FloorView s={state} /> : <Setup />}
+      {state.floor ? <FloorView s={state} /> : <Setup past={state.past} />}
     </>
   );
 }

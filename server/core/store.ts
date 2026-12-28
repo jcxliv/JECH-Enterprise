@@ -55,6 +55,17 @@ const upgrades: ((db: DatabaseSync) => void)[] = [
       });
     }
   },
+  // Reopening a project used to start an empty floor. Bring each project's history back together on one.
+  (db) => {
+    const repos = db.prepare("SELECT repo FROM floors GROUP BY repo HAVING count(*) > 1").all() as { repo: string }[];
+    for (const { repo } of repos) {
+      const [keep, ...others] = db.prepare("SELECT id FROM floors WHERE repo = ? ORDER BY archived, id DESC").all(repo) as { id: number }[];
+      for (const { id } of others) {
+        for (const table of ["goals", "missions", "approvals", "events"]) db.prepare(`UPDATE ${table} SET floor_id = ? WHERE floor_id = ?`).run(keep!.id, id);
+        db.prepare("DELETE FROM floors WHERE id = ?").run(id);
+      }
+    }
+  },
 ];
 
 type TaskPatch = Partial<Pick<TaskRow, "attempts" | "worker" | "session_id" | "feedback" | "summary" | "test_changes">>;
@@ -101,8 +112,13 @@ export class Store {
     if (!row) throw new Error("no such floor");
     return row;
   }
+  floorFor(repo: string): FloorRow | undefined { return this.one("SELECT * FROM floors WHERE repo = ? ORDER BY archived, id DESC LIMIT 1", repo); }
+  /** Floors the owner left, most recently used first. */
+  pastFloors(): FloorRow[] {
+    return this.all("SELECT * FROM floors WHERE archived = 1 ORDER BY (SELECT max(ts) FROM events WHERE floor_id = floors.id) DESC, id DESC");
+  }
   activeFloor(): FloorRow | undefined { return this.one("SELECT * FROM floors WHERE archived = 0 ORDER BY id DESC LIMIT 1"); }
-  updateFloor(id: number, fields: Partial<Pick<FloorRow, "paused" | "archived" | "test_command" | "setup_command" | "start_command" | "model">>): void { this.patch("floors", id, fields); }
+  updateFloor(id: number, fields: Partial<Pick<FloorRow, "name" | "main_branch" | "paused" | "archived" | "test_command" | "setup_command" | "start_command" | "model">>): void { this.patch("floors", id, fields); }
 
   // Goals
   addGoal(floorId: number, text: string, mode: Mode = "milestone", missionId: number | null = null): GoalRow {

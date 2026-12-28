@@ -65,3 +65,6 @@ dialog[open] { display: grid; grid-template-rows: auto 1fr; gap: 10px; } dialog 
 .diff .add { color: #8fe6b8; } .diff .del { color: #ffa896; } .diff .at, .diff .meta { color: var(--soft); } .diff .file { color: var(--lamp); }
 @media (max-width: 1000px) { .building { grid-template-columns: minmax(0, 1fr); } aside { display: contents; } aside > section:first-child { grid-row: 2; } .stage { grid-row: 3; } .power { margin-left: 0; } }
 @media (max-width: 560px) { .building { padding: 0 8px 16px; gap: 12px; } .building > header { gap: 6px 12px; padding: 10px 6px 0; } .building > header > :not(h1, .where, .power) { order: 1; } .level .xp { width: 56px; } .frame, .goal { padding: 10px; } .building nav { gap: 2px; } .building nav a { padding-inline: 9px; } }
+
+.past { display: grid; gap: 10px; } .past ul { display: grid; gap: 8px; }
+.past button { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; text-align: left; font-weight: 400; } .past small { grid-column: 1 / -1; color: inherit; opacity: .85; overflow-wrap: anywhere; }

@@ -2,7 +2,7 @@
 
 A local, gamified workspace where each floor is a software project with its own team of Claude agents. You give a floor a goal. Morgan plans it, Robin and Sam build it, Quinn reviews it, and you approve what reaches your main branch.
 
-The Floor tab shows the team at work. The Project tab shows what your project is, what each merged goal changed, and lets you try it or undo a change. This version has one floor.
+The Floor tab shows the team at work. The Project tab shows what your project is, what each merged goal changed, and lets you try it or undo a change. One floor is open at a time. Each project keeps its own floor, so its history and XP are there when you reopen it.
 
 ## Set up
 
