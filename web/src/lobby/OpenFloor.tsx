@@ -1,43 +1,51 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef } from "react";
+import { CHIEF } from "../../../server/core/names.ts";
 import { post, type LobbyState } from "../api.ts";
-import { Icon } from "../game/Art.tsx";
+import { KindTag } from "../building/kind.tsx";
+import type { EmblemId } from "../floor/emblems.ts";
+import { Emblem, Icon } from "../game/Art.tsx";
+import { Portrait } from "../game/Portrait.tsx";
+import { Department, ExistingProject, NewProject } from "../open/Forms.tsx";
 import { at, go } from "../place.ts";
 import { useAction } from "../ui/useAction.tsx";
+import { useDraft } from "../ui/useDraft.ts";
+import { talk } from "./Valerie.tsx";
 
 const MAX_OPEN = 8;
+type Way = { id: "new" | "existing" | "department"; of?: number } | null;
+const ways: { id: NonNullable<Way>["id"]; art: EmblemId; name: string; says: string }[] = [
+  { id: "new", art: "other", name: "Start something new", says: "From an idea. The app makes the folder and the first files." },
+  { id: "existing", art: "folder", name: "Open a folder I have", says: "A project that is already on this computer." },
+  { id: "department", art: "team", name: "Add a team to an open project", says: "A department, for example for testing or design." },
+];
 
-/** Open a new project on its own floor, or one that was closed before. */
+/** Three ways to open a floor, and the ones that were closed before. */
 export function OpenFloor({ s }: { s: LobbyState }) {
-  const { past, building } = s, none = !building.length, full = building.length >= MAX_OPEN, [form, setForm] = useState(false);
-  const { busy, run, problem } = useAction(), again = useAction();
-  const open = (path: string, body: unknown = {}) => async () => { const { floor } = await post(path, body); go(at(floor).home); };
-  const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); void run(open("floors", Object.fromEntries(new FormData(e.currentTarget)))); };
+  const { past, building } = s, none = !building.length, full = building.length >= MAX_OPEN, [way, setWay] = useDraft<Way>("open:way", null), box = useRef<HTMLDivElement>(null), before = useRef(way), again = useAction();
+  // A form that closes gives the keyboard back to the button that opened it.
+  useEffect(() => { if (before.current && !way) box.current?.querySelector<HTMLElement>(`[data-way=${before.current.id}]`)?.focus(); before.current = way; }, [way]);
+  const close = () => setWay(null), shown = ways.filter((w) => w.id !== "department" || !none), now = shown.find((w) => w.id === way?.id);
   return (
     <section className="frame lb-open" id="open" aria-labelledby="open-title">
       <h2 id="open-title">{none ? "Open your first floor" : "Open another floor"}</h2>
-      <p>{none ? "A floor is one software project with its own team of four. You give the team a goal, they plan and build it, and nothing reaches your project before you approve it." : "Each project gets its own floor and its own team. A new floor starts at the bottom, and you can move it up."}</p>
-      {full && <p className="tm-hint"><b>The building is full.</b> {MAX_OPEN} floors can be open at once. Close one first: choose Arrange floors at the top.</p>}
+      <p>{none ? "A floor is one project with its own team of four. You say what you want, they plan and build it, and nothing counts before you approve it." : "Each project gets its own floor and its own team. A new floor starts at the bottom, and you can move it up."}</p>
+      {full ? <p className="tm-hint"><b>The building is full.</b> {MAX_OPEN} floors can be open at once. Close one first: choose Arrange floors at the top.</p>
+        : <>
+          <div className="op-valerie"><Portrait name={CHIEF} /><p><b>Easiest: tell {CHIEF} your idea.</b> She works out the rest, and you only say yes.</p><button type="button" onClick={talk}>Talk to {CHIEF}</button></div>
+          <div className="op-ways" ref={box}>{shown.map((w) => <button key={w.id} type="button" data-way={w.id} aria-expanded={w === now} onClick={() => setWay(w === now ? null : { id: w.id })}><Emblem id={w.art} zoom={3} /><span><b>{w.name}</b><small>{w.says}</small></span></button>)}</div>
+          {way && now && <div className="op-form" role="group" aria-label={now.name}>
+            {way.id === "new" ? <NewProject s={s} close={close} /> : way.id === "existing" ? <ExistingProject s={s} close={close} department={(of) => setWay({ id: "department", of })} /> : <Department s={s} of={way.of} close={close} />}
+          </div>}
+        </>}
       {past.length > 0 && <div className="past">
         <h3>{none ? "Your closed projects" : "Closed projects"}</h3>
         <ul>{past.map((f) => <li key={f.id}>
-          <button disabled={again.busy || busy || full} onClick={() => again.run(open(`floors/${f.id}/open`))}>
-            <strong>{f.name}</strong><span>Level {f.level}, {f.merged === 1 ? "1 merged goal" : `${f.merged} merged goals`}</span><small>{f.repo}</small><em>Open again</em>
+          <button disabled={again.busy || full} onClick={() => again.run(async () => { const { floor } = await post(`floors/${f.id}/open`); go(at(floor).home); })}>
+            <strong>{f.name}</strong><span>Level {f.level}, {f.merged === 1 ? "1 merged goal" : `${f.merged} merged goals`}</span><small><KindTag kind={f.kind} zoom={1} />{f.shown}</small><em>Open again</em>
           </button>
         </li>)}</ul>
         {again.problem}
       </div>}
-      {!none && !form ? <p><button className={past.length ? "" : "main"} disabled={full} onClick={() => setForm(true)}>Open a new project</button></p> : <>
-        {(past.length > 0 || !none) && <h3>A new project</h3>}
-        <form onSubmit={submit}>
-          <label>Project folder<input name="repo" required autoFocus={form} placeholder="~/projects/my-app" spellCheck={false} /><small>A git repository with at least one commit.</small></label>
-          <label>Test command<input name="testCommand" required placeholder="npm test" spellCheck={false} /><small>Runs without internet. Work only counts when this passes.</small></label>
-          <label><span>Setup command <em>optional</em></span><input name="setupCommand" placeholder="npm ci" spellCheck={false} /><small>Runs once in each new work folder, with internet.</small></label>
-          <label><span>Floor name <em>optional</em></span><input name="name" maxLength={40} placeholder="Same as the folder" /></label>
-          <label>Model<select name="model" defaultValue="sonnet"><option value="haiku">Haiku: lightest on your plan</option><option value="sonnet">Sonnet: balanced</option><option value="opus">Opus: strongest, uses your plan fastest</option></select></label>
-          {problem}
-          <div className="buttons"><button className="main" disabled={busy || full}>{busy ? "Opening…" : "Open the floor"}</button>{!none && <button type="button" className="quiet" onClick={() => setForm(false)}>Not now</button>}</div>
-        </form>
-      </>}
     </section>
   );
 }

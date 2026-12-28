@@ -36,12 +36,12 @@ export const jobsFor = (kind: string): Job[] => (kind ? kindOf(kind).hires : [])
 /** What the owner changed about the suggested people. */
 export interface Picked { names: Record<string, string>; without: string[] }
 /** Who is wanted, with the names they will have and their place in the list. */
-export function chosen(s: State, jobs: Job[], { names, without }: Picked) {
-  const free = freeNames(s, jobs.length);
+export function chosen(s: State, jobs: Job[], { names, without }: Picked, /** Free names that are taken elsewhere on the page. */ skip = 0) {
+  const free = freeNames(s, jobs.length + skip).slice(skip);
   return jobs.flatMap((h, index) => (without.includes(jobKey(h)) ? [] : [{ index, preset: h.preset, name: (names[jobKey(h)] ?? free[index] ?? "").trim() }]));
 }
-export function Hires({ s, jobs, picked, set, title, foot }: { s: State; jobs: Job[]; picked: Picked; set: (p: Partial<Picked>) => void; title: string; foot: ReactNode }) {
-  const { names, without } = picked, free = freeNames(s, jobs.length);
+export function Hires({ s, jobs, picked, set, title, foot, skip = 0 }: { s: State; jobs: Job[]; picked: Picked; set: (p: Partial<Picked>) => void; title: string; foot: ReactNode; skip?: number }) {
+  const { names, without } = picked, free = freeNames(s, jobs.length + skip).slice(skip);
   if (!jobs.length) return null;
   return (
     <section className="lb-hires" aria-label="People to hire"><h4>{title}</h4>
