@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Floor } from "../core/floor.ts";
-import { git, WORK_BRANCH } from "../core/git.ts";
+import { git } from "../core/git.ts";
 import type { Store } from "../core/store.ts";
 import type { FloorRow, GoalRow } from "../core/types.ts";
 import { hasExplorer, openInExplorer } from "./explorer.ts";
@@ -82,7 +82,7 @@ export class ProjectRoom {
 
   /** Finished work on the shared branch that main does not have. */
   private async waiting(floor: Floor): Promise<{ change: Change; work: string; entries: Entry[] } | null> {
-    const history = this.history(floor), main = await this.main(floor), work = await history.branch(WORK_BRANCH);
+    const history = this.history(floor), main = await this.main(floor), work = await history.branch(floor.repo.work);
     const base = work && (await history.startOf(work, main));
     if (!work || !base) return null;
     const entries = await history.changes(base, work);
@@ -159,7 +159,7 @@ export class ProjectRoom {
       // Without locks, looking can never get in the way of the platform's own commits.
       const look = (...args: string[]) => git(["--no-optional-locks", `--git-dir=${gitDir}`, `--work-tree=${dir}`, ...args], dir);
       try {
-        const base = (await look("merge-base", "HEAD", WORK_BRANCH)).trim();
+        const base = (await look("merge-base", "HEAD", floor.repo.work)).trim();
         const changed = await look("diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--name-only", "-z", base);
         const fresh = await look("ls-files", "--others", "--exclude-standard", "-z");
         for (const path of new Set(`${changed}${fresh}`.split("\0").filter((p) => p && !p.endsWith("/")))) out.push({ path, who: task.worker, task: task.title, isNew: !onMain.has(path) });

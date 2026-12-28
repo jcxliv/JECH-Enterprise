@@ -28,12 +28,16 @@ export interface RunOptions<C extends Running> {
   onEvent(e: AgentEvent, c: C): void;
   onWait(): void; onStart(): void;
   onTrouble(text: string): void;
+  /** Claude could not be reached. Called before each wait. */
+  onOffline(tries: number, waitMs: number): void;
+  /** How often to try again without a connection, and how long to wait first. */
+  offlineTries: number; offlineWaitMs: number;
   sessions: Set<AgentSession>;
 }
 
 /** Run one turn of an agent, in line with everyone else. Restarts it if it goes silent or stops. */
 export async function runTurn<C extends Running>(o: RunOptions<C>): Promise<{ result: string; ok: boolean; caller: C }> {
-  let { prompt, resume } = o;
+  let { prompt, resume } = o, offline = 0;
   for (let restarts = 0; ; restarts++) {
     const over = new AbortController(), signal = AbortSignal.any([o.signal, over.signal]);
     let release: (() => void) | null = await o.office.enter(o.order, o.urgency, o.signal, o.onWait);
@@ -65,6 +69,16 @@ export async function runTurn<C extends Running>(o: RunOptions<C>): Promise<{ re
     }
     if (o.signal.aborted) throw new Stopped();
     if (end.kind === "limit") throw new UsageLimit();
+    const lost = end.kind === "done" ? !end.ok && noConnection.test(end.result) : end.kind === "exit" && noConnection.test(end.detail);
+    if (lost && !o.reported(caller) && offline < o.offlineTries) {
+      // Not their fault, so it is neither a failed try nor a restart.
+      const wait = Math.min(o.offlineWaitMs * 2 ** offline, 10 * 60_000);
+      o.onOffline(++offline, wait);
+      await sleep(wait, o.signal);
+      restarts--;
+      if (end.kind === "done" || end.kind === "exit" && end.started) { resume = session!.sessionId; prompt = o.restartPrompt; }
+      continue;
+    }
     if (end.kind === "done") return { result: end.result, ok: end.ok, caller };
     // Whatever they reported before they stopped still counts.
     if (o.reported(caller)) return { result: "", ok: true, caller };
@@ -73,6 +87,14 @@ export async function runTurn<C extends Running>(o: RunOptions<C>): Promise<{ re
     if (end.started) { resume = session!.sessionId; prompt = o.restartPrompt; }
   }
 }
+
+/** How Claude Code words a lost connection or an outage on the other side. */
+const noConnection = /API Error[^\n]{0,80}(connection|connect|5\d\d|overloaded|timed? ?out|network|socket|fetch)|connection error|unable to connect|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ETIMEDOUT|fetch failed|temporarily unavailable/i;
+const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const stop = () => { clearTimeout(timer); reject(new Stopped()); }, timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, ms);
+  if (signal.aborted) return stop();
+  signal.addEventListener("abort", stop, { once: true });
+});
 
 type End = { kind: "done"; ok: boolean; result: string } | { kind: "limit" } | { kind: "stuck" | "exit"; detail: string; started: boolean };
 

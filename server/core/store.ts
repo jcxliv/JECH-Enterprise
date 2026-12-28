@@ -115,6 +115,16 @@ const upgrades: ((db: DatabaseSync) => void)[] = [
       rename("UPDATE approvals SET actor = CASE actor $CASE END WHERE actor IN ($IN) AND floor_id = ?");
     });
   },
+  // Kinds of floors, departments, and work that starts later.
+  (db) => db.exec(`
+    ALTER TABLE floors ADD COLUMN kind TEXT NOT NULL DEFAULT 'software';
+    ALTER TABLE floors ADD COLUMN kind_note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE floors ADD COLUMN checks TEXT NOT NULL DEFAULT 'tests';
+    ALTER TABLE floors ADD COLUMN work_branch TEXT NOT NULL DEFAULT 'jech/work';
+    ALTER TABLE floors ADD COLUMN wants_tests INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE queue ADD COLUMN start_at INTEGER;
+    ALTER TABLE missions ADD COLUMN waited_ms INTEGER NOT NULL DEFAULT 0;
+  `),
 ];
 
 type TaskPatch = Partial<Pick<TaskRow, "assignee" | "attempts" | "worker" | "session_id" | "feedback" | "summary" | "test_changes">>;
@@ -154,10 +164,13 @@ export class Store {
   }
 
   // Floors
-  addFloor(f: Pick<FloorRow, "name" | "repo" | "main_branch" | "test_command" | "setup_command" | "model">): FloorRow {
+  addFloor(f: Pick<FloorRow, "name" | "repo" | "main_branch" | "test_command" | "setup_command" | "model"> & Partial<Pick<FloorRow, "kind" | "kind_note" | "checks" | "wants_tests" | "start_command">>): FloorRow {
     const taken = [...this.floors().flatMap((x) => everyone(x.crew)), ...this.employees().map((e) => e.name)];
     const id = this.write("INSERT INTO floors (name, repo, main_branch, test_command, setup_command, model, crew, position) VALUES (?,?,?,?,?,?,?,(SELECT coalesce(max(position), 0) + 1 FROM floors))",
       f.name, f.repo, f.main_branch, f.test_command, f.setup_command, f.model, JSON.stringify(newCrew(taken)));
+    // The first floor of a project keeps the simple name; departments that join later get their own branch.
+    const work_branch = this.projectFloors(f.repo).some((x) => x.id !== id) ? `jech/work-${id}` : "jech/work";
+    this.patch("floors", id, { work_branch, kind: f.kind ?? "software", kind_note: f.kind_note ?? "", checks: f.checks ?? "tests", wants_tests: f.wants_tests ?? 0, start_command: f.start_command ?? "" });
     return this.floor(id);
   }
   floor(id: number): FloorRow {
@@ -169,7 +182,8 @@ export class Store {
   floors(): FloorRow[] { return this.all<any>("SELECT * FROM floors ORDER BY position, id").map(this.toFloor); }
   /** Floors that are open, in the owner's order. */
   openFloors(): FloorRow[] { return this.floors().filter((f) => !f.archived); }
-  floorFor(repo: string): FloorRow | undefined { return this.floors().filter((f) => f.repo === repo).sort((a, b) => a.archived - b.archived || b.id - a.id)[0]; }
+  /** Every floor of one project: its first floor and its departments. */
+  projectFloors(repo: string): FloorRow[] { return this.floors().filter((f) => f.repo === repo).sort((a, b) => a.id - b.id); }
   /** Put open floors in this order. */
   orderFloors(ids: number[]): void {
     const rest = this.floors().map((f) => f.id).filter((id) => !ids.includes(id));
@@ -199,15 +213,15 @@ export class Store {
 
   // Work waiting for its floor
   enqueue(floorId: number, w: NewWork): number {
-    return this.write("INSERT INTO queue (floor_id, kind, text, finish, mode, max_hours, max_tasks, max_contractors, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-      floorId, w.kind, w.text, w.finish, w.mode, w.max_hours, w.max_tasks, w.max_contractors, Date.now());
+    return this.write("INSERT INTO queue (floor_id, kind, text, finish, mode, max_hours, max_tasks, max_contractors, start_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      floorId, w.kind, w.text, w.finish, w.mode, w.max_hours, w.max_tasks, w.max_contractors, w.start_at ?? null, Date.now());
   }
   queue(floorId: number): QueuedRow[] { return this.all("SELECT * FROM queue WHERE floor_id = ? ORDER BY id", floorId); }
   dequeue(id: number): void { this.write("DELETE FROM queue WHERE id = ?", id); }
 
   // Valerie's desk
   say(who: DeskRow["who"], text: string, offers: Offer[] = []): number { return this.write("INSERT INTO desk (ts, who, text, offers) VALUES (?,?,?,?)", Date.now(), who, text.slice(0, 6000), JSON.stringify(offers)); }
-  desk(limit = 60): DeskRow[] { return this.all<any>("SELECT * FROM desk ORDER BY id DESC LIMIT ?", limit).reverse().map((r) => ({ ...r, offers: JSON.parse(r.offers) })); }
+  desk(limit = 60): DeskRow[] { return this.all<any>("SELECT * FROM desk ORDER BY id DESC LIMIT ?", limit).reverse().map((r) => ({ ...r, offers: JSON.parse(r.offers).map((o: Offer) => ({ ...o, action: o.action ?? "work" })) })); }
   updateOffers(deskId: number, offers: Offer[]): void { this.patch("desk", deskId, { offers: JSON.stringify(offers) }); }
   clearDesk(): void { this.write("DELETE FROM desk"); this.meta("chief.session", null); }
   meta(key: string, value?: string | null): string | null {
@@ -216,7 +230,7 @@ export class Store {
     else this.write("INSERT INTO meta (key, value) VALUES (?,?) ON CONFLICT DO UPDATE SET value = excluded.value", key, value);
     return value;
   }
-  updateFloor(id: number, fields: Partial<Pick<FloorRow, "name" | "main_branch" | "paused" | "archived" | "test_command" | "setup_command" | "start_command" | "model" | "brief">>): void { this.patch("floors", id, fields); }
+  updateFloor(id: number, fields: Partial<Pick<FloorRow, "name" | "main_branch" | "paused" | "archived" | "test_command" | "setup_command" | "start_command" | "model" | "brief" | "kind" | "kind_note" | "checks" | "wants_tests">>): void { this.patch("floors", id, fields); }
 
   // Goals
   addGoal(floorId: number, text: string, mode: Mode = "milestone", missionId: number | null = null): GoalRow {
@@ -255,7 +269,12 @@ export class Store {
     return this.one("SELECT * FROM missions WHERE floor_id = ? AND status NOT IN ('complete','stopped') ORDER BY id DESC LIMIT 1", floorId);
   }
   lastMission(floorId: number): MissionRow | undefined { return this.one("SELECT * FROM missions WHERE floor_id = ? ORDER BY id DESC LIMIT 1", floorId); }
+  missions(floorId: number): MissionRow[] { return this.all("SELECT * FROM missions WHERE floor_id = ? ORDER BY id", floorId); }
   missionGoals(id: number): GoalRow[] { return this.all("SELECT * FROM goals WHERE mission_id = ? ORDER BY id", id); }
+  /** Time when nobody could work, such as waiting for the Claude plan, does not use up a mission's time. */
+  addWaiting(from: number, to: number): void {
+    if (to > from) this.write("UPDATE missions SET waited_ms = waited_ms + max(0, ? - max(?, created_at)) WHERE status NOT IN ('complete','stopped')", Math.round(to), Math.round(from));
+  }
   updateMission(id: number, fields: Partial<Pick<MissionRow, "status" | "ended_at" | "report">>): void { this.patch("missions", id, fields); }
 
   // Tasks
@@ -361,6 +380,7 @@ export class Store {
   countEvents(floorId: number, type: string, since: number): number {
     return this.one<{ n: number }>("SELECT count(*) AS n FROM events WHERE floor_id = ? AND type = ? AND ts >= ?", floorId, type, since)!.n;
   }
+  eventsSince(floorId: number, since: number): EventRow[] { return this.all("SELECT * FROM events WHERE floor_id = ? AND ts > ? ORDER BY id", floorId, since); }
   events(floorId: number, limit = 300): EventRow[] {
     return this.all<EventRow>("SELECT * FROM events WHERE floor_id = ? ORDER BY id DESC LIMIT ?", floorId, limit).reverse();
   }

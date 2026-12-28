@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { App } from "../server/app.ts";
 import { Store } from "../server/core/store.ts";
-import { fakeEngine, setup, sh, task, type Script } from "./helpers.ts";
+import { shown } from "../server/project/folders.ts";
+import { beforeKinds, fakeEngine, setup, sh, task, type Script } from "./helpers.ts";
 
 const crew: Script = async (t) => {
   if (t.role === "manager") { await t.call("propose_plan", { summary: "s", tasks: [task("a")] }); return; }
@@ -35,7 +36,7 @@ test("reopening a project brings back its history and XP, by click or by typing 
   const before = await state();
   assert.ok(before.progress.floor.xp > 0);
   await post("floor/leave");
-  assert.deepEqual((await state()).past, [{ id: 1, name: "Sample", repo, level: before.progress.floor.level, merged: 1 }]);
+  assert.deepEqual((await state()).past, [{ id: 1, name: "Sample", repo, shown: shown(repo), kind: "software", level: before.progress.floor.level, merged: 1 }]);
   assert.equal((await post("floors", form(repo))).status, 200);
   const again = await state();
   assert.deepEqual([again.floor.id, again.floor.model, again.goal.text, again.progress.floor.xp], [1, "haiku", "Add a", before.progress.floor.xp]);
@@ -76,7 +77,7 @@ test("floors split by the earlier version are joined again", (t) => {
   mkdirSync(join(process.env.HOME!, ".jech", "tests"), { recursive: true });
   const file = join(process.env.HOME!, ".jech", "tests", `split-${process.pid}.db`);
   // Take away what later versions added, to get a database as version 1 left it.
-  db.exec(`DROP TABLE employee_floors; DROP TABLE employees; DROP TABLE advice; DROP TABLE settings; DROP TABLE queue; DROP TABLE desk; DROP TABLE meta; ALTER TABLE floors DROP COLUMN crew; ALTER TABLE floors DROP COLUMN position; ALTER TABLE floors DROP COLUMN brief;
+  db.exec(`${beforeKinds} DROP TABLE employee_floors; DROP TABLE employees; DROP TABLE advice; DROP TABLE settings; DROP TABLE queue; DROP TABLE desk; DROP TABLE meta; ALTER TABLE floors DROP COLUMN crew; ALTER TABLE floors DROP COLUMN position; ALTER TABLE floors DROP COLUMN brief;
     ALTER TABLE missions DROP COLUMN max_contractors; ALTER TABLE tasks DROP COLUMN assignee; ALTER TABLE tasks DROP COLUMN check_with;
     PRAGMA user_version = 1; VACUUM INTO '${file}'`);
   store.close();

@@ -40,6 +40,10 @@ export const settings: Setting[] = [
   { key: "scouts.perGoal", section: "Contractors", label: "Investigators for one goal", kind: "number", default: 3, min: 0, max: 10, unit: "times",
     help: "Someone sent to look into one question and report back, for example to find the cause of a bug. They can only read, so they come without asking. 0 turns this off." },
 
+  { key: "projects.folder", section: "Projects", label: "Where new projects go", kind: "text", default: "", max: 400, companyOnly: true, help: "Leave this empty to put them next to the JECH_Enterprise folder. You can still pick another place each time." },
+  { key: "pictures.take", section: "Projects", label: "Let the team see the page", kind: "switch", default: true, help: "When work changes a page, a hidden browser without internet takes pictures on a desktop and a phone size. The reviewer and designers look at them, and you see before and after. It uses a little more of your Claude plan." },
+  { key: "computer.awake", section: "Projects", label: "Keep the computer awake while a team works", kind: "switch", default: true, companyOnly: true, help: "Works on Windows, and only while the app is open. Closing a laptop's lid can still put it to sleep." },
+
   { key: "goals.mode", section: "New goals and missions", label: "How much the team asks you", kind: "choice", default: "milestone", help: "What is selected when you start something new. You can still change it each time.",
     options: [{ value: "supervised", label: "Supervised", help: "You approve the plan, every finished task, and the merge." }, { value: "milestone", label: "Milestone", help: "You approve each plan and each merge." }] },
   { key: "missions.hours", section: "New goals and missions", label: "Time limit for missions", kind: "number", default: 4, min: 0.5, max: 48, step: 0.5, unit: "hours", help: "Suggested when you start a mission." },

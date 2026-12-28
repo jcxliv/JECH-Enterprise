@@ -4,6 +4,7 @@ import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
+/** Where a project's first floor collects finished work. Departments have their own. */
 export const WORK_BRANCH = "jech/work";
 
 // Agents can edit files in their folder, so git must never run hooks or
@@ -15,12 +16,17 @@ const safe = [
 
 export class GitError extends Error {}
 
+// Files in Windows folders often end their lines the Windows way while git has
+// them the Linux way. Without this, every such file would look changed.
+const windows = ["-c", "core.autocrlf=input", "-c", "core.safecrlf=false"];
+
 export async function git(args: string[], cwd?: string): Promise<string> {
   try {
+    if ([cwd ?? "", args[0]!.replace("--git-dir=", "")].some((p) => /^\/mnt\/[a-z]\//.test(p))) args = [...windows, ...args];
     const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true" };
     return (await run("git", [...safe, ...args], { cwd, env, maxBuffer: 64 << 20 })).stdout;
   } catch (err: any) {
-    throw new GitError(`git ${args.find((a) => !a.startsWith("-"))}: ${(err.stderr || err.stdout || err.message).trim().slice(0, 1500)}`);
+    throw new GitError(`git ${args.find((a) => !a.startsWith("-") && !/^core\./.test(a))}: ${(err.stderr || err.stdout || err.message).trim().slice(0, 1500)}`);
   }
 }
 
@@ -32,9 +38,11 @@ export class Repo {
   readonly path: string;
   readonly main: string;
   readonly gitDir: string;
-  private constructor(path: string, main: string, gitDir: string) { this.path = path; this.main = main; this.gitDir = gitDir; }
+  /** The branch where this floor collects finished work. */
+  readonly work: string;
+  private constructor(path: string, main: string, gitDir: string, work: string) { this.path = path; this.main = main; this.gitDir = gitDir; this.work = work; }
 
-  static async open(path: string, main?: string): Promise<Repo> {
+  static async open(path: string, main?: string, work = WORK_BRANCH): Promise<Repo> {
     const root = resolve(path);
     if (!existsSync(root)) throw new Error(`${root} does not exist`);
     const top = (await git(["rev-parse", "--show-toplevel"], root)).trim();
@@ -42,7 +50,7 @@ export class Repo {
     const branch = main || (await git(["symbolic-ref", "--short", "HEAD"], top)).trim();
     try { await git(["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], top); }
     catch { throw new Error(`branch "${branch}" has no commits yet; make a first commit, then open the floor`); }
-    return new Repo(top, branch, gitDir);
+    return new Repo(top, branch, gitDir, work);
   }
 
   /**
@@ -61,14 +69,14 @@ export class Repo {
 
   /** Start a goal from main. Unmerged work from an earlier goal is kept on a backup branch. */
   async resetWork(label: string): Promise<string | null> {
-    const old = await this.sha(WORK_BRANCH);
+    const old = await this.sha(this.work);
     const main = (await this.sha(this.main))!;
     let backup: string | null = null;
     if (old && !(await this.contains(main, old))) {
       backup = `jech/kept-${label}`;
       await git(["branch", "-f", backup, old], this.path);
     }
-    await git(["update-ref", `refs/heads/${WORK_BRANCH}`, main], this.path);
+    await git(["update-ref", `refs/heads/${this.work}`, main], this.path);
     return backup;
   }
 
@@ -96,17 +104,19 @@ export class Repo {
     });
     if (unresolved.length) return { committed: false, unresolved };
     // Downloaded packages never belong in the project's history, even when it forgot to say so.
-    await this.wt(dir, ["add", "-A", "--", ".", ":(exclude,glob)**/node_modules/**"]);
+    await this.wt(dir, ["add", "-A", "--", ".", ":(exclude,glob)**/node_modules/**", ":(exclude,glob).jech/**"]);
     const merging = existsSync(join(this.gitDir, "worktrees", basename(dir), "MERGE_HEAD"));
     if (!merging && !(await this.wt(dir, ["diff", "--cached", "--name-only"])).trim()) return { committed: false, unresolved: [] };
     await this.wt(dir, ["commit", "--no-verify", "-m", message]);
     return { committed: true, unresolved: [] };
   }
 
+  /** Names of files a task branch changes. */
+  async changedFiles(from: string, to: string): Promise<string[]> { return (await git(["diff", "--name-only", "-z", "--diff-filter=d", `${from}...${to}`], this.path)).split("\0").filter(Boolean); }
   /** What a task branch changes compared with the shared work so far. */
-  async taskDiff(branch: string): Promise<string> { return git(["diff", "--no-ext-diff", "--no-textconv", `${WORK_BRANCH}...${branch}`], this.path); }
+  async taskDiff(branch: string): Promise<string> { return git(["diff", "--no-ext-diff", "--no-textconv", `${this.work}...${branch}`], this.path); }
   async goalDiff(): Promise<{ stat: string; diff: string }> {
-    const range = `${this.main}...${WORK_BRANCH}`;
+    const range = `${this.main}...${this.work}`;
     return {
       stat: await git(["diff", "--no-ext-diff", "--no-textconv", "--stat", range], this.path),
       diff: await git(["diff", "--no-ext-diff", "--no-textconv", range], this.path),
@@ -114,9 +124,9 @@ export class Repo {
   }
   /** Changes to tests that existed before. New tests are fine; edited ones deserve a look. */
   async testChanges(branch: string): Promise<TestChange[]> {
-    const parts = (await git(["diff", "--name-status", "-z", "--diff-filter=MDR", `${WORK_BRANCH}...${branch}`], this.path)).split("\0").filter(Boolean);
+    const parts = (await git(["diff", "--name-status", "-z", "--diff-filter=MDR", `${this.work}...${branch}`], this.path)).split("\0").filter(Boolean);
     // Lines removed per file. Adding tests to a file is normal; removing or rewriting lines deserves a look.
-    const removed = new Map((await git(["diff", "--numstat", "-z", "--no-renames", "--diff-filter=M", `${WORK_BRANCH}...${branch}`], this.path)).split("\0").filter(Boolean)
+    const removed = new Map((await git(["diff", "--numstat", "-z", "--no-renames", "--diff-filter=M", `${this.work}...${branch}`], this.path)).split("\0").filter(Boolean)
       .map((l) => { const [, minus, file] = l.split("\t"); return [file!, minus!] as const; }));
     const out: TestChange[] = [];
     for (let i = 0; i < parts.length;) {
@@ -144,10 +154,10 @@ export class Repo {
 
   /** Move the shared work branch forward to a checked commit. Fails if anything else moved it first. */
   async advanceWork(dir: string): Promise<void> {
-    const old = (await this.sha(WORK_BRANCH))!;
+    const old = (await this.sha(this.work))!;
     const head = (await this.wt(dir, ["rev-parse", "HEAD"])).trim();
     if (!(await this.contains(head, old))) throw new GitError("the shared work moved; combine and test again");
-    await git(["update-ref", `refs/heads/${WORK_BRANCH}`, head, old], this.path);
+    await git(["update-ref", `refs/heads/${this.work}`, head, old], this.path);
   }
 
   /**
@@ -176,7 +186,7 @@ export class Repo {
     } finally { await this.removeWorktree(scratch); }
   }
 
-  async mainMoved(): Promise<boolean> { return !(await this.contains(WORK_BRANCH, this.main)); }
+  async mainMoved(): Promise<boolean> { return !(await this.contains(this.work, this.main)); }
 
   /** Merge the approved work into main. Never touches a main that has unsaved changes. */
   async mergeToMain(message: string, scratch: string): Promise<string> {
@@ -185,12 +195,12 @@ export class Repo {
       if ((await git(["status", "--porcelain", "-uno"], this.path)).trim()) {
         throw new Error(`your ${this.main} branch has uncommitted changes; commit or stash them, then approve again`);
       }
-      try { await git(["merge", "--no-ff", "--no-verify", "-m", message, WORK_BRANCH], this.path); }
+      try { await git(["merge", "--no-ff", "--no-verify", "-m", message, this.work], this.path); }
       catch (err) { await git(["merge", "--abort"], this.path).catch(() => {}); throw err; }
     } else {
       await this.removeWorktree(scratch);
       await git(["worktree", "add", scratch, this.main], this.path);
-      try { await this.wt(scratch, ["merge", "--no-ff", "--no-verify", "-m", message, WORK_BRANCH]); }
+      try { await this.wt(scratch, ["merge", "--no-ff", "--no-verify", "-m", message, this.work]); }
       finally { await this.removeWorktree(scratch); }
     }
     return (await this.sha(this.main))!;

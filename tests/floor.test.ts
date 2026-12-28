@@ -230,18 +230,23 @@ test("builders can ask the manager, but only a few times", async (t) => {
 });
 
 test("main is protected: unsaved changes stop a merge, and new commits are tested first", async (t) => {
-  const { floor, store, repo } = await setup(t, team([task("a")]));
+  let fixes = "";
+  const { floor, store, repo } = await setup(t, team([task("a")], { builder: async (b) => {
+    // The second job is to make both sides work together.
+    if (b.prompt.includes("Combine with")) { fixes = b.prompt; b.write("math.js", "exports.one = () => 1; // fixed\n"); } else b.write("a.js", "module.exports = 1;\n");
+    await b.call("report_done", { summary: "done" });
+  } }));
   await floor.startGoal("x");
   await floor.answer((await waitFor(store, floor, "plan")).id, true, "");
   const merge = await waitFor(store, floor, "merge");
   writeFileSync(join(repo, "math.js"), "exports.one = () => 5;\n");
   await assert.rejects(floor.answer(merge.id, true, ""), /uncommitted changes/);
   sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "owner breaks a test");
-  await assert.rejects(floor.answer(merge.id, true, ""), /Tests fail after combining/);
+  assert.match(await floor.answer(merge.id, true, "") as string, /Nothing was merged yet/);
   assert.ok(!existsSync(join(repo, "a.js")));
-  writeFileSync(join(repo, "math.js"), "exports.one = () => 1; // fixed\n");
-  sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "owner fixes it");
-  await floor.answer(merge.id, true, "");
+  const again = await waitFor(store, floor, "merge");
+  assert.match(fixes, /already merged into your folder[\s\S]*checks fail/);
+  await floor.answer(again.id, true, "");
   assert.ok(existsSync(join(repo, "a.js")));
   assert.match(readFileSync(join(repo, "math.js"), "utf8"), /fixed/);
 });
@@ -276,7 +281,7 @@ test("a merged goal can be undone, but not if main would break or has unsaved ch
   writeFileSync(join(repo, "test/uses-a.test.js"), "require('../a.js');\n");
   sh(repo, "add", "-A"); sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "owner now needs a");
   const before = sh(repo, "rev-parse", "main");
-  await assert.rejects(floor.undoGoal(1), /Tests fail without this change/);
+  await assert.rejects(floor.undoGoal(1), /checks fail without this change/);
   assert.equal(sh(repo, "rev-parse", "main"), before, "main did not move");
   sh(repo, "rm", "-q", "test/uses-a.test.js"); sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "not any more");
   await floor.undoGoal(1);
