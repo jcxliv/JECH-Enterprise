@@ -364,3 +364,18 @@ test("names and presets", () => {
   assert.equal(new Set(presets.map((p) => p.id)).size, presets.length);
   assert.ok(presets.every((p) => p.access === "adviser" || p.runs === "asked"));
 });
+
+test("a mission that runs out of tasks still gets its last look and an honest report", async (t) => {
+  let looked = 0;
+  const { floor, store } = await staffed(t, crew({
+    manager: async (m) => { await m.call("propose_plan", { summary: "s", milestone: "a", tasks: [task("a")] }); },
+    adviser: async (a) => { looked++; assert.ok(existsSync(join(a.cwd, "a.js"))); await a.call("give_advice", { summary: "Tidy", findings: [] }); },
+    reviewer: async (r) => { const whole = r.prompt.includes("check of a whole mission"); await r.call("review", { approved: !whole, notes: whole ? "b is missing" : "ok" }); },
+  }), [{ preset: "quality", name: "Quill" }]);
+  await floor.startMission(mission("autopilot", { maxTasks: 1 }));
+  const merge = await waitFor(store, floor, "merge");
+  assert.equal(looked, 1);
+  assert.equal(merge.payload.finished, false);
+  assert.match(merge.payload.report, /the one task[\s\S]*not fully met[\s\S]*b is missing/);
+  assert.deepEqual(merge.payload.advice.map((a: any) => a.who), ["Quill"]);
+});

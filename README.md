@@ -29,6 +29,18 @@ No project handy? `npm run sample` makes a small notes page to practise on. `npm
 4. Accepted work is combined on the `jech/work` branch and tested again if anything else changed.
 5. You approve the merge into main. Three failed tries on a task also come to you.
 
+## The team, and hiring
+
+Every floor has a core team: Morgan plans, Robin and Sam build, Quinn reviews. You can hire specialists on the Team tab.
+
+- **Makers** (test engineer, bug hunter, designer, documentation writer) change files in their own work folder. Their work is tested and reviewed like everyone else's.
+- **Advisers** (alignment lead, code quality reviewer, security reviewer, user experience reviewer) only read. Their advice reaches Morgan and your approval card, and never blocks a merge.
+- **Contractors** are brought in by Morgan for a skill nobody has, or when a task has failed twice. You approve each one, except on Autopilot, where only the number you allowed in advance can start. They leave when their tasks end, and you can offer them a full-time job.
+
+Employees belong to the company and can work on several floors, with separate notes on each project. They are the same Claude with a focused job description, and they only use your plan while they work. Nobody hired can hire others, approve work, reach main or get more access than Robin and Sam.
+
+A **project brief** says what the project is for. Morgan can draft it and you approve it. Everyone works from it, and the alignment lead checks against it.
+
 ## Goals, missions and Autopilot
 
 A **goal** is one feature or fix. A **mission** is something bigger with a finish condition: Morgan plans one milestone at a time and replans after each. The team may only stop when the tests pass and Quinn agrees the finish condition is met, or when it reaches your time or task limit or makes no progress twice in a row.
@@ -72,7 +84,7 @@ JECH Enterprise starts the `claude` program you installed and signed in to. It n
 | `npm test` | Tests with a fake agent, free to run |
 | `npm run typecheck` | Checks types |
 | `npm run proof` | Checks that Claude Code still works the way this app needs (uses a little of your plan) |
-| `npm run trial` | One real goal from start to finish on a throwaway project (uses some of your plan). Add `-- --mission` for a small Autopilot mission |
+| `npm run trial` | One real goal from start to finish on a throwaway project (uses some of your plan). Add `-- --mission` for a small Autopilot mission, or `-- --staff` for one with hired specialists and a contractor |
 
 ## License
 

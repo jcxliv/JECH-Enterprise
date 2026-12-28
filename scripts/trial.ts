@@ -1,10 +1,12 @@
 // One real goal with real Claude agents, start to finish. Uses some of your plan.
 // "npm run trial -- --mission" runs a small Autopilot mission that nobody helps.
+// "npm run trial -- --staff" does the same with hired specialists and room for one contractor.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { claudeEngine } from "../server/agents/claude.ts";
+import { Company } from "../server/core/company.ts";
 import { Floor, type Caller } from "../server/core/floor.ts";
 import { runSandboxed, sandboxTools } from "../server/core/sandbox.ts";
 import { Store } from "../server/core/store.ts";
@@ -28,8 +30,21 @@ let seen = 0;
 const asked: string[] = [];
 const began = Date.now();
 const main = () => execFileSync("git", ["rev-parse", "main"], { cwd: repo, encoding: "utf8" }).trim();
-const before = main(), mission = process.argv[2] === "--mission";
-if (mission) await floor.startMission({ mode: "autopilot", maxHours: 0.5, maxTasks: 6,
+const staffed = process.argv[2] === "--staff", before = main(), mission = staffed || process.argv[2] === "--mission";
+const company = new Company(store);
+if (staffed) {
+  for (const [preset, name] of [["alignment", "Ali"], ["quality", "Quill"], ["tests", "Tess"]]) company.hire(row, { preset, name });
+  floor.staffMoved();
+  floor.draftBrief();
+  while (!store.pending(1).some((a) => a.kind === "brief")) await new Promise((r) => setTimeout(r, 200));
+  const draft = store.pending(1).find((a) => a.kind === "brief")!;
+  console.log(`Morgan's draft brief:\n${draft.payload.text}\n`);
+  await floor.answer(draft.id, true, "");
+}
+if (staffed) await floor.startMission({ mode: "autopilot", maxHours: 0.5, maxTasks: 6, maxContractors: 1,
+  text: "Let people delete a note on the page, and make the page available in Spanish with a language switch. The Spanish must read as if a native speaker wrote it, which nobody on the team can judge, so bring in a contractor for it.",
+  finish: "Each note has a working Delete button. A switch changes every visible text between English and Spanish. The unusual cases have tests." });
+else if (mission) await floor.startMission({ mode: "autopilot", maxHours: 0.5, maxTasks: 6,
   text: "Make the notebook more useful, in exactly two milestones: first add search(text), ignoring upper and lower case; then, as a second milestone, add tags: add(text, tags) stores them and withTag(tag) finds notes by tag.",
   finish: "search(text) and withTag(tag) both work and each has its own tests." });
 else await floor.startGoal(process.argv[2] ?? "Add search(text) to the notebook, ignoring upper and lower case, and remove(id), which returns true if a note was removed and false if not. Keep them as two separate tasks.");
@@ -54,6 +69,10 @@ for (;;) {
 await floor.close(); await mcp.close();
 console.log("owner was asked:", asked);
 console.log("usage:", floor.usage);
+if (staffed) {
+  for (const e of company.view(store.floor(1), floor)) console.log(`${e.name}, ${e.title} [${e.kind}, ${e.status}] ${e.count} done, ${e.xp} XP${e.why ? `\n   why: ${e.why}` : ""}${e.notes ? `\n   notes: ${e.notes}` : ""}`);
+  for (const a of store.advice(1).reverse()) console.log(`advice (${a.trigger}) from ${store.employee(a.employee_id).name}: ${a.status}. ${a.summary}\n${a.findings.map((f) => `   [${f.level}] ${f.what} (${f.where})`).join("\n")}`);
+}
 console.log(execFileSync("git", ["log", "--graph", "--format=%h %an: %s", "main"], { cwd: repo, encoding: "utf8" }));
 console.log(execFileSync("git", ["diff", "main~1", "main", "--", "notes.js"], { cwd: repo, encoding: "utf8" }));
 console.log("tests on main:", (await runSandboxed("npm test", { cwd: repo, gitDir: join(repo, ".git") })).output.split("\n").filter((l) => /^ℹ (tests|pass|fail)/.test(l)).join(", "));

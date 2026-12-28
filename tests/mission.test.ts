@@ -104,7 +104,8 @@ test("a mission stops at its task limit, its time limit, or when it makes no pro
     await floor.startMission(mission("autopilot", { maxTasks: 2 }));
     const merge = await waitFor(store, floor, "merge");
     assert.match(tooMany, /only 2 tasks are left/);
-    assert.match(merge.payload.report, /all 2 tasks/);
+    assert.match(merge.payload.report, /finish condition is met, and Quinn checked it\. It used all 2 tasks/);
+    assert.equal(merge.payload.finished, true);
     assert.equal(store.missionGoals(1).length, 1);
   });
   await t.test("time", async (t) => {

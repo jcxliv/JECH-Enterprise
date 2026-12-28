@@ -1104,7 +1104,7 @@ export class Floor {
   /** Why a mission must stop now, if it must. */
   private limitReached(m: MissionRow): string | null {
     if (this.timeUp(m)) return `It reached your time limit of ${m.max_hours} hour${m.max_hours === 1 ? "" : "s"}.`;
-    if (this.tasksLeft(m) === 0) return `It used all ${m.max_tasks} tasks you allowed.`;
+    if (this.tasksLeft(m) === 0) return m.max_tasks === 1 ? "It used the one task you allowed." : `It used all ${m.max_tasks} tasks you allowed.`;
     const last = this.store.missionGoals(m.id).slice(-2);
     if (last.length === 2 && last.every((g) => !this.store.tasks(g.id).some((t) => t.status === "done"))) return "Two milestones in a row made no progress.";
     return null;
@@ -1115,7 +1115,7 @@ export class Floor {
     this.advancing = true;
     try {
       const reason = this.limitReached(mission);
-      if (reason) return await this.endMission(mission.id, reason, false);
+      if (reason) return await this.endAtLimit(mission, reason);
       // Merged milestones start again from main, which the owner may have changed too.
       if (mission.mode !== "autopilot") await this.freshWork(`mission-${mission.id}`);
       if (this.abort.signal.aborted) return;
@@ -1125,6 +1125,22 @@ export class Floor {
     } finally { this.advancing = false; }
   }
 
+  /** Out of room for more work. It may still be finished, so check before reporting. */
+  private async endAtLimit(mission: MissionRow, reason: string): Promise<void> {
+    const last = this.store.missionGoals(mission.id).findLast((g) => g.status === "banked" || g.status === "complete");
+    if (!last) return this.endMission(mission.id, reason, false);
+    const folder = this.folder(`goal-${last.id}-check`);
+    try {
+      await this.repo.addWorktree(folder, null, WORK_BRANCH);
+      await this.adviceAt("finish", last.id, folder, roles.finishAdvicePrompt(mission));
+      const missing = await this.finishProblem(mission, last.id, folder, "Nobody has said so. The mission has no more room for work, so check from scratch.");
+      return await this.endMission(mission.id, missing ? `${reason} The finish condition is not fully met: ${missing.slice(0, 1200)}` : `The finish condition is met, and ${roles.REVIEWER} checked it. ${reason}`, !missing);
+    } catch (err) {
+      if (err instanceof Stopped) return;
+      return await this.endMission(mission.id, `${reason} The finish condition could not be checked.`, false);
+    } finally { await this.tidy(this.repo.removeWorktree(folder)); }
+  }
+
   /** The manager says the mission is finished. Tests and the reviewer decide, not the manager. */
   private async checkMission(goalId: number, evidence: string): Promise<void> {
     const mission = this.store.mission(this.store.goal(goalId).mission_id!);
@@ -1132,20 +1148,7 @@ export class Floor {
     this.log(roles.MANAGER, "says finished", evidence);
     const advice = (await this.adviceAt("finish", goalId, folder, roles.finishAdvicePrompt(mission))).filter((a) => a.advice.findings.some((f) => f.level !== "low"));
     if (advice.length && this.tasksLeft(mission) > 0) return this.plan(goalId, roles.beforeFinishPrompt(advice));
-    let missing: string | null = null;
-    if (this.row.setup_command) {
-      const setup = await this.command(this.row.setup_command, folder, true);
-      if (!setup.ok) missing = `The setup command fails:\n${setup.output.slice(-2000)}`;
-    }
-    if (!missing) {
-      const tests = await this.command(this.row.test_command, folder);
-      this.log("Platform", tests.ok ? "tests passed" : "tests failed", tests.output.slice(-1500));
-      if (!tests.ok) missing = `The official tests fail:\n${tests.output.slice(-4000)}`;
-    }
-    if (!missing) {
-      const review = await this.judge({ role: "reviewer", name: roles.REVIEWER, folder, taskId: null, goalId }, roles.missionCheckPrompt(mission, evidence));
-      if (!review.approved) missing = `${roles.REVIEWER} checked the finish condition:\n${review.notes}`;
-    }
+    const missing = await this.finishProblem(mission, goalId, folder, evidence);
     if (!missing) {
       await this.clean(goalId);
       this.store.removeGoal(goalId);
@@ -1157,6 +1160,19 @@ export class Floor {
       return this.endMission(mission.id, `The team thinks it is finished, but the check keeps failing. ${missing.slice(0, 800)}`, false);
     }
     return this.plan(goalId, roles.notFinishedPrompt(missing));
+  }
+
+  /** What stands between a mission and its finish condition, or null. */
+  private async finishProblem(mission: MissionRow, goalId: number, folder: string, evidence: string): Promise<string | null> {
+    if (this.row.setup_command) {
+      const setup = await this.command(this.row.setup_command, folder, true);
+      if (!setup.ok) return `The setup command fails:\n${setup.output.slice(-2000)}`;
+    }
+    const tests = await this.command(this.row.test_command, folder);
+    this.log("Platform", tests.ok ? "tests passed" : "tests failed", tests.output.slice(-1500));
+    if (!tests.ok) return `The official tests fail:\n${tests.output.slice(-4000)}`;
+    const review = await this.judge({ role: "reviewer", name: roles.REVIEWER, folder, taskId: null, goalId }, roles.missionCheckPrompt(mission, evidence));
+    return review.approved ? null : `${roles.REVIEWER} checked the finish condition:\n${review.notes}`;
   }
 
   /** Close a mission. Autopilot work is put in front of the owner as one merge. */

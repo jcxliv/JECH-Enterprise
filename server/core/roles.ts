@@ -15,10 +15,11 @@ const briefText = (floor: FloorRow) => floor.brief ? `\nWhat this project is for
 /** Who the manager can give work to. `contractors` is how many more may be brought in. */
 export interface Team { makers: Employee[]; advisers: Employee[]; contractors: number }
 function teamText({ makers, advisers, contractors }: Team): string {
-  const line = (e: Employee) => `- ${e.name}, ${e.title}: ${e.brief.replace(/\s+/g, " ").slice(0, 220)}`;
+  const own = { asked: "", milestone: " Already looks at every finished goal without being asked.", finish: " Already looks before a mission ends without being asked." };
+  const line = (e: Employee) => `- ${e.name}, ${e.title}.${own[e.runs]} ${e.brief.replace(/\s+/g, " ").slice(0, 220)}`;
   return `Your builders ${BUILDERS.join(" and ")} take any task you do not assign.`
     + (makers.length ? `\nSpecialists who can take tasks. Set assign_to to their name only when the task is really their specialty:\n${makers.map(line).join("\n")}` : "")
-    + (advisers.length ? `\nAdvisers, who only read and give an opinion. Each use costs the owner some of their plan. Put a name in a task's check_with when the change touches their specialty, or call ask_adviser when a plan depends on it:\n${advisers.map(line).join("\n")}` : "")
+    + (advisers.length ? `\nAdvisers, who only read and give an opinion. Each use costs the owner some of their plan, so most tasks need none. Put a name in a task's check_with only when the change touches their specialty, or call ask_adviser when a plan depends on it:\n${advisers.map(line).join("\n")}` : "")
     + (contractors > 0 ? `\nIf a task needs a skill nobody here has, you may add up to ${contractors} contractor${contractors === 1 ? "" : "s"} to the plan and set assign_to to their title. They leave when their tasks end. Most plans need none.` : "");
 }
 
@@ -51,7 +52,7 @@ export function missionPrompt(m: MissionRow, earlier: { goal: GoalRow; tasks: Ta
 }
 export const notFinishedPrompt = (why: string) => `The mission is not finished yet:\n\n${why}\n\nPlan the next milestone with propose_plan.`;
 export const missionCheckPrompt = (m: MissionRow, evidence: string) =>
-  `This is a check of a whole mission, not of one change. The owner wanted:\n\n${m.text}\n\nIt is finished when:\n${m.finish}\n\nThe manager says it is finished because:\n${evidence}\n\nThe official tests pass. Read the project and decide for yourself. Approve only if every part of the finish condition is really met. Otherwise say exactly what is missing.`;
+  `This is a check of a whole mission, not of one change. The owner wanted:\n\n${m.text}\n\nIt is finished when:\n${m.finish}\n\nWhy it may be finished:\n${evidence}\n\nThe official tests pass. Read the project and decide for yourself. Approve only if every part of the finish condition is really met. Otherwise say exactly what is missing.`;
 
 export const replanPrompt = (feedback: string) => `The owner wants the plan changed:\n\n${feedback}\n\nCall propose_plan again with the full new plan.`;
 export const managerQuestion = (from: string, task: TaskRow, question: string) =>
@@ -77,6 +78,7 @@ When the work is complete, call report_done with a short summary, including anyt
 export function adviserInstructions(floor: FloorRow, e: Employee, notes: string): string {
   return `${shared}${briefText(floor)}
 You are ${e.name}, an adviser on "${floor.name}". You read the project and give an opinion. You cannot change anything, and you do not decide what gets merged.
+What the owner asks for in a goal or mission always outranks the project brief and other documents. Never report the request itself as a problem.
 Report at most 5 findings, most important first, each with the file it is in. Use "high" only for something that is broken, unsafe or clearly not what the owner asked for. Finding nothing important is a good answer.
 Then call give_advice once.${jobText(e, notes)}`;
 }
@@ -126,4 +128,4 @@ export function helpPrompt(task: TaskRow, name: string, problem: string, team: T
     + [team.makers.length && `with "to" set to one of: ${team.makers.map((e) => `${e.name} (${e.title})`).join(", ")}`, team.contractors > 0 && "with a contractor who has the missing skill"].filter(Boolean).join(", or ")
     + `. If ${name} should finish it, just say so and end your turn.`;
 }
-export const draftBriefPrompt = `Write a short brief for this project: what it is for, who uses it, what it must do, and what is deliberately left out. Base it on the files you can read, and say where you are guessing. Use plain words, at most 200 words. The owner will correct and approve it. Call propose_brief once.`;
+export const draftBriefPrompt = `Write a short brief for this project: what it is for, who uses it, what it must do, and anything the project itself says is left out on purpose. Something that is only not built yet is not left out: skip it. Base it on the files you can read, and say where you are guessing. Use plain words, at most 200 words. The owner will correct and approve it. Call propose_brief once.`;
