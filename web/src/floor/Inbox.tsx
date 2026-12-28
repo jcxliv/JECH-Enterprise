@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { post, type ApprovalRow, type OpenState, type TaskRow } from "../api.ts";
 import { Icon } from "../game/Art.tsx";
 import { Portrait } from "../game/Portrait.tsx";
+import { visit } from "../project/ProjectRoom.tsx";
 import { useAction } from "../ui/useAction.tsx";
 
 /** Everything that waits for the owner. `showTask` opens one task's changes. */
@@ -56,7 +57,7 @@ function Card({ a, tasks, goalText, main, staff, showDiff, showTask }: { a: Appr
     {p.skipped?.length > 0 && <p className="warn">Not included: {p.skipped.join(", ")}</p>}
     {p.mission && p.refused > 0 && <p>Requests refused while you were away: {p.refused}</p>}
     {p.testChanges && <p className="warn">Existing tests were changed: {p.testChanges}. Check these before you approve.</p>}
-    <pre>{p.stat}</pre><button onClick={showDiff}>View all changes</button>
+    <pre>{p.stat}</pre><div className="buttons"><button onClick={showDiff}>View all changes</button><button onClick={() => visit(a.floor_id, { view: "try", version: "work" })}>Try it first</button></div>
     {note("Want changes first?", "Tell the team what to fix")}
   </>, <><button className="main" disabled={busy || !!text.trim()} onClick={() => answer(true)}>{busy ? "Merging…" : `Merge into ${main}`}</button><button disabled={busy || !text.trim()} onClick={() => answer(false)}>Ask for changes</button></>);
 }

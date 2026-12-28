@@ -16,6 +16,8 @@ type Place = { view: View; change?: number | "waiting"; file?: string; version?:
 
 // Kept while the owner looks at another tab of the floor.
 let lastPlace: (Place & { floor: number }) | null = null;
+/** Open the Project tab at an exact place, from anywhere on the floor. */
+export function visit(floor: number, place: Place): void { lastPlace = { ...place, floor }; location.hash = "project"; }
 
 export function ProjectRoom({ s }: { s: OpenState }) {
   const { data, error, load } = useFresh<Overview>("project/overview", s);

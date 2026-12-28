@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { post, type Mission, type Mode, type OpenState } from "../api.ts";
+import { visit } from "../project/ProjectRoom.tsx";
 import { useAction } from "../ui/useAction.tsx";
 
 const goalStatus: Record<string, string> = {
@@ -49,10 +50,11 @@ function NewWork({ s }: { s: OpenState }) {
     if (ok) { setText(""); setFinish(""); }
   };
   const last = s.lastMission && s.lastMission.ended_at && (!s.goal || s.goal.mission_id === s.lastMission.id) ? s.lastMission : null;
+  const see = (change?: number) => <a href="#project" onClick={() => visit(s.floor.id, { view: "changes", change })}>See what changed</a>;
   return (
     <form className="goal new" onSubmit={submit}>
-      {last ? <p className="mi-last"><b>Last mission: {last.status === "complete" ? "finished" : "stopped"}.</b> {last.report}</p>
-        : s.goal && <p className="mi-last"><b>Last goal: {goalStatus[s.goal.status]!.toLowerCase()}.</b> {s.goal.status === "complete" && <a href="#project">See what changed</a>}</p>}
+      {last ? <p className="mi-last"><b>Last mission: {last.status === "complete" ? "finished" : "stopped"}.</b> {last.report} {last.status === "complete" && see()}</p>
+        : s.goal && <p className="mi-last"><b>Last goal: {goalStatus[s.goal.status]!.toLowerCase()}.</b> {s.goal.status === "complete" && !s.goal.undone && see(s.goal.id)}</p>}
       <fieldset className="mi-kind"><legend>What's next for this floor?</legend>
         <label><input type="radio" name="kind" checked={!mission} onChange={() => pickKind("goal")} /><span><b>One goal</b><small>A single feature or fix</small></span></label>
         <label><input type="radio" name="kind" checked={mission} onChange={() => pickKind("mission")} /><span><b>A mission</b><small>Something bigger, built milestone by milestone</small></span></label>

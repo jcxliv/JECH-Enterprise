@@ -10,7 +10,7 @@ const columns: { title: string; has: TaskRow["status"][] }[] = [
 const stage: Partial<Record<TaskRow["status"], string>> = { proposed: "Not approved yet", testing: "Running tests", reviewing: "In review", merging: "Combining", cancelled: "Dropped" };
 const icon: Partial<Record<TaskRow["status"], BubbleKind>> = { building: "writing", testing: "running", reviewing: "reviewing", merging: "running", blocked: "waiting", done: "done" };
 
-export function Board({ tasks, showDiff }: { tasks: TaskRow[]; showDiff: (t: TaskRow) => void }) {
+export function Board({ tasks, showDiff, asking = [] }: { tasks: TaskRow[]; showDiff: (t: TaskRow) => void; /** Tasks the owner has been asked to accept. */ asking?: (number | null)[] }) {
   const title = (key: string) => tasks.find((t) => t.key === key)?.title ?? key;
   const open = (t: TaskRow) => t.deps.filter((d) => tasks.find((x) => x.key === d)?.status !== "done");
   return (
@@ -21,7 +21,7 @@ export function Board({ tasks, showDiff }: { tasks: TaskRow[]; showDiff: (t: Tas
           <summary>
             <span className="pin" aria-hidden />
             <strong>{t.title}</strong>
-            <small>{icon[t.status] && <Icon kind={icon[t.status]!} zoom={1.5} />}{t.worker && <Portrait name={t.worker} />}<span>{[stage[t.status], t.worker, t.attempts ? `try ${t.attempts + 1}` : "", t.status === "ready" && open(t).length ? `after ${open(t).map(title).join(", ")}` : ""].filter(Boolean).join(" · ")}</span></small>
+            <small>{icon[t.status] && <Icon kind={icon[t.status]!} zoom={1.5} />}{t.worker && <Portrait name={t.worker} />}<span>{[asking.includes(t.id) ? "Waiting for you" : stage[t.status], t.worker, t.attempts ? `try ${t.attempts + 1}` : "", t.status === "ready" && open(t).length ? `after ${open(t).map(title).join(", ")}` : ""].filter(Boolean).join(" · ")}</span></small>
           </summary>
           <p>{t.description}</p><p><b>Done when:</b> {t.done_when}</p>
           {t.summary && <p><b>Result:</b> {t.summary}</p>}
