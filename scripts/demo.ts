@@ -1,22 +1,30 @@
 // Runs the real app with a scripted fake company, for trying the interface
 // without using any of your Claude plan. Nothing here is saved.
 //
-// The building opens with three floors: notes-web is at work, recipe-box waits
-// for you, and star-map is free. old-shop is closed. While you look around:
+// The building opens with six floors: notes-web is at work, recipe-box waits
+// for you and has a testing department with work planned for tonight, star-map
+// finished a mission overnight, Heat pumps answered a question, and a small
+// letter project has no tests. old-shop is closed. While you look around:
+// - The morning summary at the top says what happened overnight.
+// - The merge card of star-map has pictures from before and after.
 // - On notes-web an investigator comes by, more work waits in line, and after a
 //   minute or two the manager asks to add something to the plan.
-// - Ask Valerie "What is everyone working on?", "Add a dark mode to recipe-box"
-//   or "I will be away tonight. What could the team finish?".
+// - Ask Valerie "What is everyone working on?", "I want something to plan our
+//   meals", "Start a design team for star-map", "Open old-shop again", "Close
+//   Letters", or "I will be away tonight. What could the team finish?".
 // - A goal that says "why" or "slow" sends three investigators at once.
 // - On notes-web, a goal that says "download" shows a task that keeps failing.
-// - On the Team tab, the manager can draft the project brief.
+// - Publish to GitHub is on the Project tab. It only pretends: everything goes
+//   to a folder on this computer, and recipe-box has a password to find.
 //
-// Add -- --new for an empty building and a practice project to open.
+// Add -- --new for an empty building, with folders to open that have saved
+// versions and that have none. New projects go into the demo's own folder.
 // JECH_DEMO_PACE=0.3 makes everyone work faster.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { App } from "../server/app.ts";
 import { Chief } from "../server/core/chief.ts";
 import { Floor } from "../server/core/floor.ts";
@@ -27,14 +35,67 @@ import { presets } from "../server/core/staff.ts";
 import { Store } from "../server/core/store.ts";
 import type { Employee, Finding, FloorRow } from "../server/core/types.ts";
 import { PlatformMcp } from "../server/mcp/server.ts";
+import { createProject } from "../server/project/folders.ts";
+import { canTakePictures, SIZES, takePictures, type Shooter } from "../server/project/pictures.ts";
 import { fakeEngine, type FakeTurn } from "../tests/helpers.ts";
+import { glyphs } from "../web/src/floor/font.ts";
 import { createSample } from "./sample.ts";
 
 const base = join(homedir(), ".jech", "demo");
 mkdirSync(base, { recursive: true });
 const dir = mkdtempSync(join(base, "d-")), store = new Store(":memory:"), pace = Number(process.env.JECH_DEMO_PACE ?? 1);
-const git = (repo: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=Demo", "-c", "user.email=demo@localhost", ...a], { cwd: repo });
 const day = 86_400_000, ago = (days: number) => Date.now() - days * day;
+
+// ---- A pretend GitHub ----
+
+// Nothing in the demo may reach the real one. The program that talks to GitHub
+// is a stand-in, and git finds every GitHub address in a folder here.
+const hub = join(dir, "github"), OWNER = "demo-owner";
+mkdirSync(join(dir, "bin")); mkdirSync(hub); mkdirSync(join(dir, "projects")); mkdirSync(join(dir, "work"));
+writeFileSync(join(dir, "bin", "gh"), `#!/bin/sh\ncase "$1 $2" in\n  "api user") echo ${OWNER};;\n  "repo create") [ -e "${hub}/\${3#*/}.git" ] && { echo "Name already exists on this account" >&2; exit 1; }; git init -q --bare "${hub}/\${3#*/}.git";;\n  *) echo "The demo does not use the real GitHub." >&2; exit 1;;\nesac\n`, { mode: 0o755 });
+Object.assign(process.env, { PATH: `${join(dir, "bin")}${delimiter}${process.env.PATH}`, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.file://${hub}/.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${OWNER}/` });
+const git = (repo: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=Demo", "-c", "user.email=demo@localhost", ...a], { cwd: repo, stdio: ["ignore", "pipe", "pipe"] });
+/** Put a project on the pretend GitHub as it was `back` changes ago. */
+function online(repo: string, name: string, back = 0) {
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", join(hub, `${name}.git`)]);
+  git(repo, "remote", "add", "origin", `https://github.com/${OWNER}/${name}.git`);
+  git(repo, "push", "-q", "origin", `main~${back}:refs/heads/main`);
+}
+
+// ---- Pictures of pages ----
+
+/** Draws the words of a page in our own letters, for computers without the browser that takes real pictures. */
+const drawPictures: Shooter = async (folder, { pages }) => ({ problem: "", pictures: pages.flatMap((page) => {
+  const read = (f: string) => { try { return readFileSync(join(folder, f), "utf8"); } catch { return ""; } }, html = read(page || "index.html"), css = read("style.css");
+  const tone = (name: string, or: string) => (new RegExp(`[^-]${name}:\\s*(#[0-9a-f]{6})`, "i").exec(css)?.[1] ?? or).slice(1).match(/../g)!.map((x) => parseInt(x, 16));
+  const paper = tone("background", "#ffffff"), ink = tone("color", "#222222"), words = [...html.matchAll(/<(h1|h2|p|li|label|button)[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => ({ big: m[1] === "h1", boxed: m[1] === "button", text: m[2]!.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() })).filter((x) => x.text);
+  return SIZES.map((size) => {
+    const { w, h } = size, wide = Math.min(w - 40, 640), left = (w - wide) / 2, px = Buffer.alloc(w * h * 3);
+    const box = (x: number, y: number, bw: number, bh: number, c: number[]) => { for (let j = Math.max(0, y); j < Math.min(h, y + bh); j++) for (let i = Math.max(0, x); i < Math.min(w, x + bw); i++) px.set(c, (j * w + i) * 3); };
+    box(0, 0, w, h, paper);
+    let y = 50;
+    for (const { big, boxed, text } of words) {
+      const z = big ? 5 : 2, line = z * 13, start = y;
+      let x = left + (boxed ? 14 : 0);
+      for (const word of text.split(" ")) {
+        const letters = [...word].map((ch) => glyphs.get(ch) ?? glyphs.get("?")!), width = letters.reduce((n, g) => n + (g[0]!.length + 1) * z, 0);
+        if (x + width > left + wide) { x = left; y += line; }
+        for (const g of letters) { g.forEach((row, j) => [...row].forEach((dot, i) => { if (dot === "#") box(x + i * z, y + j * z, z, z, ink); })); x += (g[0]!.length + 1) * z; }
+        x += 4 * z;
+      }
+      if (boxed) for (const edge of [[left, start - 10, x - left + 6, 2], [left, y + 24, x - left + 6, 2], [left, start - 10, 2, y - start + 36], [x + 4, start - 10, 2, y - start + 36]] as const) box(...edge, ink);
+      y += line + (big ? 24 : 14);
+    }
+    const chunk = (type: string, data: Buffer) => { const all = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(all.length + 8); out.writeUInt32BE(data.length); all.copy(out, 4); out.writeUInt32BE(crc32(all), all.length + 4); return out; };
+    const head = Buffer.alloc(13); head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head.set([8, 2], 8);
+    const rows = Buffer.concat(Array.from({ length: h }, (_, j) => Buffer.concat([Buffer.from([0]), px.subarray(j * w * 3, (j + 1) * w * 3)])));
+    return { page: page || "the page", size: size.id, png: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]) };
+  });
+}) });
+const fresh = process.argv.includes("--new"), real = canTakePictures(true);
+/** In a new building the browser still has to be fetched, to show how that goes. */
+let sees = !fresh;
+const pictures = { take: real ? takePictures : drawPictures, ready: () => sees, keep: join(dir, "pictures") };
 
 // ---- The other practice projects ----
 
@@ -43,6 +104,8 @@ const page = (title: string, body: string) => `<!doctype html>\n<html lang="en">
 const testOf = (file: string, names: string, title: string, check: string) => `import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { ${names} } from "../${file}";\n\ntest("${title}", () => {\n  ${check}\n});\n`;
 const projects: Record<string, Record<string, string>> = {
   "recipe-box": {
+    // Something for the check before publishing to find. It opens nothing.
+    "config.js": "export const printer = { name: \"kitchen\", password: \"tomato-soup-1970\" };\n",
     "README.md": "# Recipe box\n\nA small page with our family recipes.\n\n- `recipes.js` holds the recipes\n- `app.js` shows them on the page\n\nRun the tests with `npm test`.\n",
     "recipes.js": "/** What a recipe needs, for the number of people it serves. */\nexport const recipes = [\n  { name: \"Pancakes\", serves: 4, needs: [[250, \"g flour\"], [500, \"ml milk\"], [2, \"eggs\"]] },\n  { name: \"Tomato soup\", serves: 2, needs: [[6, \"tomatoes\"], [1, \"onion\"], [400, \"ml water\"]] },\n];\n",
     "app.js": "import { recipes } from \"./recipes.js\";\n\nconst list = document.querySelector(\"#recipes\");\nfor (const recipe of recipes) {\n  const item = document.createElement(\"li\");\n  item.textContent = `${recipe.name}, serves ${recipe.serves}: ${recipe.needs.map((n) => n.join(\" \")).join(\", \")}`;\n  list.append(item);\n}\n",
@@ -103,12 +166,55 @@ function hire(preset: string, name: string, floors: number[], notes = ""): numbe
   return id;
 }
 
+/** Write an event as if it happened some hours ago. */
+function before(hours: number, floor: number, actor: string, type: string, text: string, task: number | null = null) {
+  store.log(floor, actor, type, text, task);
+  store["patch"]("events", store.events(floor, 1)[0]!.id, { ts: Date.now() - hours * 3_600_000 });
+}
+type Night = { goal: string; tasks: { title: string; worker: string; summary: string; at: number; files?: Record<string, string>; skipped?: string }[] }[];
+/** A mission that ran overnight. Its work is on the floor's own branch as real commits, or already on main. */
+function overnight(f: FloorRow, m: { text: string; finish: string; mode: "autopilot" | "milestone"; report: string; hours: number; waited: number }, night: Night, merged: boolean) {
+  const mission = store.addMission({ floor_id: f.id, text: m.text, finish: m.finish, mode: m.mode, max_hours: 6, max_tasks: 12, max_contractors: 1 });
+  store["patch"]("missions", mission.id, { created_at: Date.now() - (m.hours + 1.5) * 3_600_000, waited_ms: m.waited * 60_000 });
+  before(m.hours + 1.5, f.id, "You", "mission", `${m.text}\nFinished when: ${m.finish}`);
+  git(f.repo, "checkout", "-qB", f.work_branch, "main");
+  for (const { goal, tasks } of night) {
+    const id = store.addGoal(f.id, goal, m.mode, mission.id).id;
+    store.replacePlan(id, tasks.map(({ title }, i) => ({ key: `n${i}`, title, description: `${title}.`, done_when: "Checked by the reviewer", depends_on: [] })));
+    store.tasks(id).forEach((t, i) => {
+      const { title, worker, summary, at, files, skipped } = tasks[i]!;
+      store.moveTask(t.id, "ready");
+      if (skipped) { store.moveTask(t.id, "cancelled"); before(at, f.id, "Platform", "skipped", `${title}: ${skipped}`, t.id); return; }
+      for (const [file, text] of Object.entries(files ?? {})) { mkdirSync(dirname(join(f.repo, file)), { recursive: true }); writeFileSync(join(f.repo, file), text); }
+      git(f.repo, "add", "-A"); git(f.repo, "commit", "-qm", title);
+      store.moveTask(t.id, "building", { worker });
+      for (const s of ["testing", "reviewing", "merging", "done"] as const) store.moveTask(t.id, s, { summary });
+      before(at + 0.3, f.id, worker, "started", title, t.id); before(at, f.id, worker, "finished", title, t.id);
+    });
+    store.updateGoal(id, { status: "banked", summary: goal });
+    before(tasks.at(-1)!.at - 0.05, f.id, f.crew.manager, "milestone", `Finished: ${goal}`);
+  }
+  git(f.repo, "checkout", "-q", "main");
+  if (merged) {
+    git(f.repo, "merge", "-q", "--no-ff", f.work_branch, "-m", m.text);
+    for (const g of store.missionGoals(mission.id)) store.updateGoal(g.id, { status: "complete", merge_sha: git(f.repo, "rev-parse", "HEAD").toString().trim(), merged_at: Date.now() - m.hours * 3_600_000 });
+  }
+  before(m.hours, f.id, f.crew.manager, "mission report", m.report);
+  store.updateMission(mission.id, { status: merged ? "complete" : "awaiting_merge", report: m.report, ...(merged ? { ended_at: Date.now() - m.hours * 3_600_000 } : {}) });
+  return mission.id;
+}
+const tonight = () => { const d = new Date(); d.setHours(23, 0, 0, 0); if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1); return d.getTime(); };
+
 const SEARCH = "Help me find a note again quickly";
-function seed() {
-  const open = (name: string, repo: string, model = "sonnet") => store.addFloor({ name, repo, main_branch: "main", test_command: "npm test", setup_command: "", model });
-  const notesWeb = open("notes-web", createSample(join(dir, "notes-web"))), recipes = open("recipe-box", create("recipe-box"));
-  open("star-map", create("star-map"), "haiku");
-  const shop = open("old-shop", create("old-shop"));
+async function seed() {
+  const open = (name: string, repo: string, kind: string, more: Partial<FloorRow> = {}) => store.addFloor({ name, repo, main_branch: "main", test_command: "npm test", setup_command: "", model: "sonnet", kind, ...more });
+  const notesWeb = open("notes-web", createSample(join(dir, "notes-web")), "webapp"), recipes = open("recipe-box", create("recipe-box"), "webapp"), testing = open("recipe-box testing", recipes.repo, "testing");
+  const stars = open("star-map", create("star-map"), "website", { model: "haiku" });
+  const pumps = open("Heat pumps", await createProject({ parent: join(dir, "projects"), name: "Heat pumps", kind: "research", idea: "Which heat pump fits our house from 1970?" }), "research", { checks: "sources", test_command: "" });
+  const letters = open("Letters", await createProject({ parent: join(dir, "projects"), name: "Letters", kind: "writing", idea: "The letters grandfather wrote from sea, typed out and explained for the family." }), "writing", { checks: "review", test_command: "" });
+  store.updateFloor(pumps.id, { brief: "Which heat pump fits our house from 1970?" });
+  store.updateFloor(letters.id, { brief: "The letters grandfather wrote from sea, typed out and explained for the family." });
+  const shop = open("old-shop", create("old-shop"), "website");
   const crew = (f: FloorRow) => [...f.crew.builders, f.crew.reviewer] as [string, string, string];
   const [robin, sam] = crew(notesWeb), [nico, bea] = crew(recipes), [arlo] = crew(shop);
   history(notesWeb, [
@@ -128,6 +234,7 @@ function seed() {
   const kofi = hire("experience", "Kofi", [notesWeb.id]);
   hire("writer", "Nia", [recipes.id]);
   hire("designer", "Otto", [shop.id]);
+  hire("bugs", "Tariq", [testing.id]);
   const done = store.goals(notesWeb.id);
   since(store.addEmployee({ name: "Billie", title: "Data storage expert", brief: "Knows how to keep files safe when a program stops halfway, and how to read old versions of a file.", why: "Nobody here has worked with files that must survive a crash.", access: "maker", runs: "asked", kind: "contract", status: "left", goal_id: done[1]!.id }, notesWeb.id), 5, 5);
   const said = (who: number, goal: number, trigger: "milestone" | "scout", question: string, summary: string, findings: Finding[]) => {
@@ -144,6 +251,7 @@ function seed() {
 
   // The branch where finished work comes together, as it is while a goal is going on.
   for (const f of [notesWeb, recipes]) git(f.repo, "branch", WORK_BRANCH);
+  git(recipes.repo, "branch", testing.work_branch);
   // notes-web is in the middle of something, with more to come after it.
   const now = store.addGoal(notesWeb.id, SEARCH), first = notes[0]!;
   store.replacePlan(now.id, first.jobs.filter((j) => j.key !== "print").map((j) => ({ key: j.key, title: j.title, description: `${j.title} on the notes page.`, done_when: j.done_when, depends_on: j.depends_on, ...(j.key === "odd" ? { assign_to: "Maya" } : {}), check_with: j.key === "box" ? ["Kofi"] : [] })));
@@ -162,7 +270,97 @@ function seed() {
   store.log(recipes.id, "You", "goal", next.text);
   store.log(recipes.id, recipes.crew.manager, "plan", `Proposed ${plan.jobs.length} tasks: ${plan.summary}`);
   store.addApproval({ floor_id: recipes.id, goal_id: next.id, kind: "plan", actor: recipes.crew.manager, payload: { summary: plan.summary, staffing: plan.staffing, count: plan.jobs.length, contractors: [{ name: "Ash", ...extra.contractor! }] } });
+  // Its testing department has something planned for tonight.
+  store.enqueue(testing.id, { kind: "mission", text: "Find what breaks when a recipe is empty, very long or has odd amounts, and fix it", finish: "Every recipe can be shown, also the odd ones, and each case has a test.", mode: "autopilot", max_hours: 6, max_tasks: 10, max_contractors: 1, start_at: tonight() });
+
+  // While the owner slept, star-map finished a mission and Heat pumps found an answer.
+  store.meta("digest.seen", String(Date.now() - 9.5 * 3_600_000));
+  const [lupe, finn] = stars.crew.builders as [string, string], [tilda, gus] = pumps.crew.builders as [string, string];
+  const nightCss = css.replace("color: #2b2440", "color: #f4ecff").replace("background: #fdf6e8", "background: #1b1740"), starPage = (extra = "") => page("Star map", `    <p>Look up! Tonight you can see <strong id="tonight"></strong>.</p>\n${extra}`);
+  const link = "    <p><a href=\"seasons.html\">Which stars come when?</a></p>\n", report = "The finish condition is met, and " + stars.crew.reviewer + " checked it.";
+  const guide = store.addEmployee({ name: "Marlowe", title: "Night sky guide", brief: "Knows what people can really see without a telescope.", why: "Nobody here knows the sky.", access: "maker", runs: "asked", kind: "contract", status: "left", goal_id: null }, stars.id);
+  const mission = overnight(stars, { text: "Make star-map something I would show to a friend", finish: "Someone new understands the page at once, and it can be read in the dark.", mode: "autopilot", report, hours: 1, waited: 42 }, [
+    { goal: "A page that is easy on the eyes at night", tasks: [
+      { title: "Dark colors like the night sky", worker: lupe, summary: "The page is dark blue with light text, so it does not blind anyone outside.", at: 7.5, files: { "style.css": nightCss } },
+      { title: "A first sentence that says what this is", worker: finn, summary: "The page now greets people and names tonight's stars in one sentence.", at: 6.8, files: { "index.html": starPage() } }] },
+    { goal: "Say which stars come when", tasks: [
+      { title: "A page with the seasons", worker: "Marlowe", summary: "Added seasons.html, with what to look for in each season.", at: 4, files: { "seasons.html": page("Stars through the year", "    <ul>\n      <li>Winter: Sirius, low in the south</li>\n      <li>Spring: Capella, high in the west</li>\n      <li>Summer: Vega, right above you</li>\n      <li>Autumn: Capella comes back</li>\n    </ul>\n    <p><a href=\"index.html\">Back to tonight</a></p>\n").replace("    <script type=\"module\" src=\"app.js\"></script>\n", "") } },
+      { title: "A link from the first page", worker: lupe, summary: "People find the seasons from the first page.", at: 3.2, files: { "index.html": starPage(link) } },
+      { title: "Show the moon's phase", worker: finn, summary: "", at: 1.4, skipped: "Three tries did not get the date of the new moon right. It would need a small package, and nobody was there to allow it." }] },
+  ], false);
+  store["patch"]("employees", guide.id, { goal_id: store.missionGoals(mission)[1]!.id });
+  before(4.6, stars.id, "Marlowe", "joined", "Night sky guide, on a contract. Nobody here knows what people can see without a telescope.");
+  before(1.6, stars.id, "Platform", "refused", `${finn} wanted to add suncalc: to work out the moon's phase`);
+  const seen = await overnightPictures(stars, store.missionGoals(mission).at(-1)!.id);
+  store.addApproval({ floor_id: stars.id, goal_id: store.missionGoals(mission).at(-1)!.id, kind: "merge", actor: stars.crew.manager, payload: { mission: true, report, finished: true, advice: [], milestones: store.missionGoals(mission).map((g) => g.text), stat: git(stars.repo, "diff", "--stat", `main...${stars.work_branch}`).toString(), pictures: seen, checked: "tests", skipped: ["Show the moon's phase"], refused: 1, testChanges: "" } });
+  overnight(pumps, { text: "Which heat pump fits our house from 1970, and what does it cost?", finish: "One report answers it in plain words, with a source for every claim.", mode: "milestone", report: `The finish condition is met, and ${pumps.crew.reviewer} checked it.`, hours: 5, waited: 0 }, [
+    { goal: "Compare the kinds of heat pumps for an old house", tasks: [{ title: "Which kinds there are", worker: tilda, summary: "Two kinds fit. The report says when each one makes sense.", at: 6.5, files: { "reports/heat-pumps-for-an-old-house.md": heatReport } }, { title: "What to do before buying one", worker: gus, summary: "A short list of what to check first.", at: 5.4, files: { "reports/before-you-buy.md": buyReport } }] },
+  ], true);
+
+  // What the pretend GitHub knows: an older notes-web, and a star-map with a change from somewhere else.
+  online(notesWeb.repo, "notes-web", 2);
+  online(stars.repo, "star-map");
+  const elsewhere = join(dir, "elsewhere");
+  execFileSync("git", ["clone", "-q", join(hub, "star-map.git"), elsewhere], { stdio: "ignore" });
+  writeFileSync(join(elsewhere, "LICENSE"), "You may use this for anything.\n");
+  git(elsewhere, "add", "-A"); git(elsewhere, "commit", "-qm", "Say who may use this"); git(elsewhere, "push", "-q", "origin", "HEAD:main");
 }
+/** The same pictures the platform takes for a merge card. */
+async function overnightPictures(f: FloorRow, goal: number) {
+  const take = async (from: string) => {
+    const folder = join(dir, "work", `seed-${from.replace("/", "-")}`);
+    git(f.repo, "worktree", "add", "-q", "--detach", folder, from);
+    try { return (await pictures.take(folder, { gitDir: join(f.repo, ".git"), startCommand: "", pages: ["index.html", "seasons.html"].filter((x) => existsSync(join(folder, x))), run: runSandboxed })).pictures; } finally { git(f.repo, "worktree", "remove", "--force", folder); }
+  };
+  const old = await take("main"), keep = join(pictures.keep, `floor-${f.id}`), save = (p: (typeof old)[number], when: string) => { const name = `${goal}-${when}-${p.size}-${p.page}.png`; writeFileSync(join(keep, name), p.png); return name; };
+  mkdirSync(keep, { recursive: true });
+  return (await take(f.work_branch)).map((p) => { const b = old.find((o) => o.page === p.page && o.size === p.size); return { page: p.page, size: p.size, before: b ? save(b, "before") : null, after: save(p, "after") }; });
+}
+
+// Made up for the demo, and the reports say so. The addresses are for examples only.
+const heatReport = `# Which heat pump fits a house from 1970?
+
+**In short:** an air to water heat pump fits most houses of this age, if the radiators are large enough. This report was written for the demo, so its facts are made up.
+
+## The two kinds that fit
+
+| Kind | Takes its warmth from | Fits when |
+|---|---|---|
+| Air to water | The air outside | There is a quiet spot for the outdoor unit [1] |
+| Ground source | The ground | You can drill or dig in the garden [2] |
+
+An air to water heat pump is the simpler choice, because nothing has to be dug up [1]. A ground source heat pump uses less electricity in cold winters, but costs more to install [2].
+
+## What decides it
+
+- **How warm the radiators must be.** Below 55 degrees, both kinds work well [3].
+- **How well the house keeps its warmth.** New windows and an insulated roof help more than a bigger heat pump [3].
+
+> Ask for a warmth calculation before you ask for a price.
+
+## Not found
+
+No source said what an installation costs in your town. A local installer can tell you.
+
+## Sources
+
+[1] Air to water heat pumps explained, https://example.org/air-to-water, read on 27 December
+[2] Ground source or air source, https://example.com/ground-source, read on 27 December
+[3] Old houses and low temperatures, https://example.net/old-houses/heating, read on 27 December
+`;
+const buyReport = `# Before you buy a heat pump
+
+Three things to do first. This report was written for the demo, so its facts are made up.
+
+1. Turn the heating down to 55 degrees on a cold day, and see whether every room stays warm [1].
+2. Look for a spot outside that is three meters from the neighbors [2].
+3. Ask two installers for a warmth calculation [1].
+
+## Sources
+
+[1] A cold day test for radiators, https://example.org/cold-day-test, read on 27 December
+[2] Where an outdoor unit may stand, https://example.com/outdoor-unit, read on 27 December
+`;
 
 // ---- What the fake team can do ----
 
@@ -377,12 +575,11 @@ const engine = fakeEngine(async (t) => {
   await t.call("report_done", { summary, ...(job?.key === "odd" ? { learned: "Searching with only spaces shows every note, on purpose." } : {}), ...(seeded && job?.key === "box" ? { remaining: "On paper the new search box and the form are printed too, and the notes run off the page. You asked to find a note quickly, also in a printed board." } : {}) });
 });
 
-const fresh = process.argv.includes("--new");
-if (!fresh) seed();
+if (!fresh) await seed();
 const mcp = new PlatformMcp<any>([...Floor.tools(), ...Chief.tools()]);
 await mcp.listen();
-mkdirSync(join(dir, "work"));
-const app = new App({ store, office: new Office(store), engine, mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed: true }, "demo", join(import.meta.dirname, "..", "dist"));
+const app = new App({ store, office: new Office(store), engine, mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed: true, pictures }, "demo", join(import.meta.dirname, "..", "dist"),
+  { installBrowser: async (say) => { say("Downloading the browser, about 120 MB…"); await wait(6); say("Getting the parts it needs…"); await wait(4); sees = true; } });
 const port = await app.start(Number(process.env.JECH_PORT ?? 4748));
 console.log(`Demo building (no Claude usage): http://localhost:${port}/?key=demo`);
 if (fresh) console.log(`The building is empty. A practice project you can open:\n  Project folder: ${createSample(join(dir, "notes-web"))}\n  Test command:   npm test`);
