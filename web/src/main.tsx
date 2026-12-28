@@ -5,5 +5,6 @@ import "./floor/floor.css";
 import "./project/project.css";
 import "./game/game.css";
 import "./mission/mission.css";
+import "./team/team.css";
 
 createRoot(document.getElementById("root")!).render(<App />);

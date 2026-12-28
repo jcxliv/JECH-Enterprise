@@ -11,17 +11,20 @@ const SPEED = 84, BREAK = 14;
 const shared = new Map<string, Texture>();
 const once = (key: string, draw: () => Pix) => { let t = shared.get(key); if (!t || t.destroyed) shared.set(key, (t = texture(draw()))); return t; };
 
-/** One member of the team: where they are, and how they look doing it. */
+/** Someone on the floor: where they are, and how they look doing it. */
 export class Person {
   readonly body = new Container();
   readonly tag = new Sprite();
   readonly bubble = new Sprite();
-  readonly home: Spot;
   state: AgentState;
   x: number; y: number;
-  /** True while at their own desk with something reported. */
-  working = false;
+  /** The desk or reading chair they are at while something is reported. */
+  station: Spot | null = null;
+  /** Leaving by the elevator, and then out of the building. */
+  leaving = false; gone = false;
   get walking(): boolean { return this.steps.length > 0; }
+  /** True while the elevator doors should be open for them. */
+  get atLift(): boolean { const l = this.layout.lift; return this.wait > 0 ? this.wait < 0.5 : this.walking && Math.abs(this.x - l.x) < 3 && this.y < this.layout.corridor - 2; }
   /** Set when the page's own buttons need to follow. */
   moved = true;
   private readonly me = new Sprite();
@@ -30,47 +33,52 @@ export class Person {
   private readonly layout: Layout;
   private readonly index: number;
   private readonly poses = new Map<string, Texture>();
-  /** Where they are heading, and the last place they settled. */
+  /** Where they belong now, where they are heading, and the last place they settled. */
+  private base: Spot;
   private spot: Spot;
   private at: Spot;
   private depth: number;
   private steps: Step[] = [];
   private called: Spot | null = null;
   private stay = 0;
+  /** Seconds before they step out of the elevator, so a group does not arrive as one. */
+  private wait = 0;
+  private greet = 0;
   private walked = 0;
   private idleFor = 0;
   private last = "";
 
-  constructor(state: AgentState, layout: Layout, index: number) {
-    this.state = state; this.layout = layout; this.index = index;
-    this.home = layout.desks[state.name] ?? { x: layout.w / 2, y: layout.corridor, seat: "stand", way: [] };
-    this.spot = this.at = this.wanted(); this.depth = this.spot.way.length;
+  /** With `enter`, they come in by the elevator after that many seconds. A new hire says hello on the way. */
+  constructor(state: AgentState, layout: Layout, index: number, base: Spot, enter: number | null = null, isNew = false) {
+    this.state = state; this.layout = layout; this.index = index; this.base = base;
+    this.spot = this.at = enter === null ? base : layout.lift; this.depth = this.spot.way.length;
     this.x = this.spot.x; this.y = this.spot.y;
     this.shade.texture = once("shade", () => new Pix(18, 6).at(9, 3).shadow(0, 0, 7, 2, 0.3));
     this.shade.position.set(-9, -4);
     this.arrow.texture = once("pointer", pointer);
     this.body.addChild(this.shade, this.me);
+    if (enter !== null) { this.wait = enter; this.greet = isNew ? 5 : 0; this.body.visible = this.tag.visible = enter <= 0; this.go(false); }
   }
-  private wanted(): Spot {
-    const { activity, taskId, name } = this.state, l = this.layout;
-    if (this.called) return this.called;
-    if (activity === "meeting" && l.table[name]) return l.table[name]!;
-    // Free people take a break. Morgan has no seat on the sofa and stays put.
-    if (activity === "idle" && taskId === null && l.sofa[name]) return l.sofa[name]!;
-    return this.home;
-  }
-  update(state: AgentState, jump: boolean) {
-    if (state.activity !== "idle") { this.idleFor = 0; if (this.called) this.called = null; }
-    this.state = state;
+  update(state: AgentState, base: Spot, jump: boolean) {
+    if (state.activity !== "idle") { this.idleFor = 0; this.called = null; }
+    this.state = state; this.base = base; this.leaving = false;
     this.go(jump);
   }
-  /** Call someone somewhere for a moment, or with null let them get back. */
-  send(to: Spot | null, jump: boolean) { this.called = to; this.go(jump); }
+  /** Call someone somewhere for a moment, or with null let them get back. Without a place of its own, a celebration happens where they are. */
+  send(to: Spot | null | undefined, jump: boolean) { this.called = to === undefined ? this.base : to; this.go(jump); }
+  leave(jump: boolean) {
+    this.leaving = true; this.called = null; this.base = this.layout.lift;
+    this.state = { ...this.state, activity: "idle", detail: "", taskId: null };
+    this.go(jump);
+    if (jump) this.gone = true;
+  }
   cheer(clock: number) { this.stay = clock + 2.2; }
   redress() { for (const t of this.poses.values()) t.destroy(true); this.poses.clear(); this.last = ""; }
+  destroy() { this.redress(); this.body.destroy({ children: true }); this.tag.destroy(); this.bubble.destroy(); }
 
   private go(jump: boolean) {
-    const to = this.wanted();
+    const to = this.called ?? this.base;
+    if (jump) this.wait = this.greet = 0;
     if (to === this.spot) return;
     if (jump) { this.steps = []; this.x = to.x; this.y = to.y; this.depth = to.way.length; this.moved = true; this.spot = this.at = to; return; }
     // Turned around on the way: start from the stretch being walked right now.
@@ -81,6 +89,8 @@ export class Person {
 
   /** Returns true when the picture changed. */
   tick(dt: number, clock: number, still: boolean, paused: boolean, chosen: boolean): boolean {
+    if (this.wait > 0) { this.wait -= dt; if (this.wait > 0) return false; this.body.visible = this.tag.visible = true; this.last = ""; }
+    if (this.greet > 0) this.greet -= dt;
     const cheering = this.stay > clock, a = this.state.activity, next = cheering ? undefined : this.steps[0];
     // A cheer happens on the spot, even when the next place is already known.
     const settled = this.at.x === this.x && this.at.y === this.y, place = settled ? this.at.seat : "stand";
@@ -98,13 +108,15 @@ export class Person {
       pose = this.sitting(place, clock + this.index * 2.7, still, paused, cheering);
       flip = place === "right";
     }
-    this.working = !next && this.spot === this.home && a !== "idle";
+    this.station = !next && a !== "idle" && (this.spot.seat === "desk" || this.spot === this.layout.reading) ? this.spot : null;
+    if (this.leaving && !this.steps.length) this.gone = true;
 
     const x = Math.round(this.x), hop = pose.arms === "cheer" && !still && place === "stand" ? Math.floor(clock * 5 + this.index) % 2 : 0, y = Math.round(this.y);
     let kind: BubbleKind | null = null;
     if (cheering) kind = "done";
     else if (this.called && !next) kind = "star";
     else if (!next && a !== "idle") kind = a;
+    else if (this.greet > 0) kind = "hello";
     else if (!next && (paused || this.idleFor > BREAK * 4)) kind = "asleep";
     const frame = !kind ? 0 : still ? bubbleFrames(kind) - 1 : Math.floor(clock * (kind === "asleep" ? 0.8 : 2.2)) % bubbleFrames(kind);
     const bob = kind === "waiting" && !still ? Math.floor(clock * 2.5) % 2 : 0;
@@ -118,20 +130,20 @@ export class Person {
     this.me.position.set(flip ? CELL.x : -CELL.x, -CELL.y - hop);
     this.shade.visible = !seat || seat === "stand";
     this.body.position.set(x, y);
-    // The sofa stands in front of its seats, so sitters go on top of it.
-    this.body.zIndex = this.layout.sofa[this.state.name] && (seat === "sofa" || (this.spot.seat === "sofa" && this.steps.length < 2 && y > this.layout.corridor + 40)) ? y + 6 : y;
-    this.tag.texture = once(`tag${this.state.name}${chosen}`, () => nameTag(this.state.name, chosen));
-    this.tag.position.set(x - Math.round(this.tag.texture.width / 2), y + (seat === "desk" ? 13 : seat === "sofa" ? 7 : seat === "behind" ? 26 : 2));
+    // Sofas and chairs stand in front of their seats, so sitters go on top of them.
+    this.body.zIndex = seat === "sofa" || (this.spot.seat === "sofa" && this.steps.length < 2) ? y + 6 : y;
+    const visitor = this.state.hired === "contract", tag = (this.tag.texture = once(`tag${this.state.name}${chosen}${visitor}`, () => nameTag(this.state.name, chosen, visitor)));
+    this.tag.position.set(Math.max(4, Math.min(this.layout.w - 4 - tag.width, x - Math.round(tag.width / 2))), y + (seat === "desk" ? 13 : seat === "sofa" ? 7 : seat === "behind" ? 26 : 2) + (settled ? this.at.low ?? 0 : 0));
     const top = y - (pose.legs === "none" ? 30 : 32);
     this.bubble.visible = !!kind || chosen;
-    if (kind) { this.bubble.texture = once(`${kind}${frame}`, () => bubble(kind, frame)); this.bubble.position.set(x + 4, top - 14 - bob); }
+    if (kind) { this.bubble.texture = once(`${kind}${frame}`, () => bubble(kind, frame)); if (kind === "asleep" && seat !== "desk") this.bubble.position.set(x + 8, top - 5); else this.bubble.position.set(x + 4, top - 14 - bob); }
     else if (chosen) { this.bubble.texture = once("pointer", pointer); this.bubble.position.set(x - 5, top - 9 - (still ? 0 : Math.floor(clock * 2) % 2)); }
     return true;
   }
   private posed(pose: Pose): Texture {
     const key = JSON.stringify(pose);
     let t = this.poses.get(key);
-    if (!t) this.poses.set(key, (t = texture(drawPerson(lookOf(this.state.name), pose))));
+    if (!t) this.poses.set(key, (t = texture(drawPerson(lookOf(this.state.name), pose, this.state.hired === "contract"))));
     return t;
   }
   private sitting(seat: Seat, t: number, still: boolean, paused: boolean, cheering: boolean): Pose {

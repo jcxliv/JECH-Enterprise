@@ -20,6 +20,9 @@ function deskItems(p: Pix, who: string) {
   if (who === "Robin") { p.box(-19, -13, 6, 4, "#ffd34d").box(-20, -15, 4, 3, "#ffd34d").box(-22, -14, 2, 1, "#e98232").box(-19, -15, 1, 1, INK); p.box(-10, -10, 7, 1, "#8fd3c0").box(-9, -11, 7, 1, "#f0c06a"); }
   if (who === "Sam") { p.box(-19, -11, 4, 4, "#c9643f").box(-19, -17, 4, 6, LEAF).box(-21, -15, 2, 3, LEAF).box(-15, -16, 2, 3, LEAF).box(-18, -17, 1, 5, light(LEAF)).box(-18, -18, 2, 1, "#ff9ab0"); p.box(-9, -12, 4, 4, "#fff6e4").box(-9, -12, 4, 1, "#8a5a3c"); }
   if (who === "Quinn") { for (let i = 0; i < 4; i++) p.box(-21 + (i % 2), -10 - i * 2, 11, 2, i % 2 ? "#e2d6c2" : "#fffaf0"); p.box(-7, -11, 4, 3, "#54407c").box(-6, -14, 1, 3, "#ffcb5c").box(-4, -13, 1, 2, "#d8503f"); }
+  // The shared desks belong to nobody, so they stay tidy.
+  if (who === "one") p.box(-20, -11, 9, 4, "#fffaf0").box(-19, -10, 6, 1, "#b9a9c4").box(-19, -8, 4, 1, "#b9a9c4").box(-7, -12, 4, 4, "#6cb0d8").box(-6, -15, 1, 3, "#d8503f").box(-4, -14, 1, 2, "#ffcb5c");
+  if (who === "two") p.box(-20, -12, 5, 5, "#7ccf8a").box(-20, -12, 5, 1, "#c6f0cc").box(-13, -11, 9, 4, "#ffe08a").box(-13, -11, 9, 1, "#fff3c4").box(-12, -9, 5, 1, "#c9a24e");
 }
 const desk = (who: string) => make(54, 34, 27, 32, (p) => {
   p.slab(-24, -14, 48, 7, 11, OAK);
@@ -45,11 +48,6 @@ const still: Record<string, () => Thing> = {
     p.box(-14, -19, 8, 5, "#fffaf0").box(-13, -18, 5, 1, "#b9a9c4").box(-13, -16, 3, 1, "#b9a9c4").box(3, -15, 9, 4, "#fffaf0").box(4, -14, 5, 1, "#8fb0d8").box(4, -20, 4, 4, "#4a9aa0").box(4, -20, 4, 1, "#8a5a3c");
   }),
   chair: () => make(26, 28, 13, 26, (p) => { const c = "#3f8f98"; p.blob(-9, -24, 18, 17, c).box(-8, -24, 16, 1, light(c)).box(-6, -21, 12, 11, dark(c, 0.16)).box(-6, -21, 12, 1, dark(c, 0.3)).box(-11, -11, 3, 6, "#4a4670").box(8, -11, 3, 6, "#4a4670").box(-9, -7, 18, 3, light(c, 0.15)).box(-1, -4, 2, 3, "#4a4670").box(-6, -2, 12, 2, "#4a4670"); }),
-  sideboard: () => make(56, 40, 28, 38, (p) => {
-    p.slab(-24, -18, 48, 5, 13, WALNUT); for (const x of [-22, -7, 8]) p.box(x, -11, 14, 9, light(WALNUT, 0.08)).box(x, -11, 14, 1, light(WALNUT, 0.25)).box(x + 6, -7, 2, 1, "#ffe3a0");
-    p.oval(-14, -25, 5, 5, "#4a9ad8").box(-17, -27, 4, 3, "#7ccf8a").box(-13, -24, 4, 3, "#7ccf8a").box(-15, -28, 2, 1, "#ffffff").box(-15, -19, 3, 2, "#c98a50");
-    p.box(-3, -20, 14, 5, "#d8604f").box(-3, -20, 14, 1, "#f09080").oval(3, -21, 5, 1, "#2b2547").box(2, -21, 2, 1, "#ffcb5c").box(9, -23, 1, 3, "#e8e4f0"); p.box(15, -24, 5, 8, "#fff6e4").box(16, -23, 3, 4, "#f2a65a");
-  }),
   cabinet: () => make(28, 34, 14, 32, (p) => { p.slab(-10, -26, 20, 4, 21, "#6f7ba0"); for (const y of [-20, -13, -6]) p.box(-8, y, 16, 5, "#7e8ab0").box(-8, y, 16, 1, light("#7e8ab0")).box(-2, y + 2, 4, 1, "#39406a"); p.box(-7, -29, 7, 4, "#d8503f").box(-6, -31, 6, 2, "#ecbb48"); }),
   boxes: () => make(34, 32, 17, 30, (p) => { const box = (x: number, y: number, w: number, h: number) => p.slab(x, y, w, 4, h, "#c99560").box(x + w / 2 - 1, y, 2, 4 + h / 2, "#e9cf9c"); box(-12, -13, 14, 9); box(1, -11, 11, 7); box(-8, -24, 12, 8); }),
   ladder: () => make(20, 48, 10, 46, (p) => { p.box(-6, -42, 2, 42, OAK).box(4, -42, 2, 42, dark(OAK, 0.2)); for (let y = -38; y < -2; y += 6) p.box(-4, y, 8, 2, light(OAK, 0.1)).box(-4, y + 1, 8, 1, dark(OAK, 0.3)); }),
@@ -70,7 +68,6 @@ const still: Record<string, () => Thing> = {
     for (const x of [-48, 41]) p.box(x, -17, 7, 17, c).box(x, -18, 7, 3, light(c, 0.25)).box(x, -2, 7, 2, dark(c, 0.45)).box(x + 5, -15, 2, 13, dark(c, 0.2));
   }),
   lowtable: () => make(40, 20, 20, 18, (p) => { p.slab(-16, -11, 32, 6, 4, WALNUT); p.box(-15, -2, 3, 3, dark(WALNUT, 0.5)).box(12, -2, 3, 3, dark(WALNUT, 0.5)); p.box(-11, -10, 9, 4, "#e8705a").box(-10, -9, 5, 1, "#fff3d8").box(3, -11, 4, 4, "#fff6e4").box(3, -11, 4, 1, "#8a5a3c").box(9, -10, 4, 3, "#ffcb5c"); }),
-  lamp: () => make(22, 44, 11, 42, (p) => p.box(-1, -28, 2, 27, "#4a4670").box(-5, -2, 10, 2, "#4a4670").box(-7, -32, 14, 5, "#ffd98a").box(-5, -39, 10, 7, "#ffe7ac").box(-6, -36, 12, 4, "#ffe0a0").box(-7, -28, 14, 1, "#e0a857").box(3, -38, 2, 10, "#f2c777")),
   rack: () => make(20, 40, 10, 38, (p) => { p.box(-8, -34, 16, 34, "#39406a").box(-8, -34, 16, 2, "#6a74a8").box(6, -34, 2, 34, "#2b2f55"); for (let y = -30; y < -3; y += 5) p.box(-6, y, 11, 3, "#20233f").box(-5, y + 1, 1, 1, "#5e6a96").box(-3, y + 1, 1, 1, "#5e6a96").box(1, y + 1, 3, 1, "#4a5380"); }),
   cabinet1: () => arcade("#e8506a", "#ffcb5c"),
   cabinet2: () => arcade("#4a9ad8", "#8be0b0"),
@@ -78,8 +75,18 @@ const still: Record<string, () => Thing> = {
   stool: () => make(16, 16, 8, 14, (p) => p.box(-1, -8, 2, 7, STEEL).box(-4, -2, 8, 2, STEEL).oval(0, -9, 5, 2, "#e8705a").box(-3, -11, 5, 1, "#ffa58a")),
   seat: () => make(16, 16, 8, 14, (p) => p.box(-1, -8, 2, 7, STEEL).box(-4, -2, 8, 2, STEEL).oval(0, -9, 5, 2, "#6fd0c0").box(-3, -11, 5, 1, "#b5efe2")),
   beanbag: () => make(28, 20, 14, 18, (p) => p.oval(0, -6, 11, 6, dark("#ff9a4d", 0.25)).oval(-1, -8, 9, 5, "#ff9a4d").oval(-2, -10, 5, 2, light("#ff9a4d"))),
+  /** For visitors: a plain chair with an orange seat, like the badge they wear. */
+  guest: () => make(26, 34, 13, 30, (p) => p.box(-6, -4, 2, 4, dark(OAK, 0.45)).box(4, -4, 2, 4, dark(OAK, 0.45)).blob(-9, -25, 18, 15, "#e98a3c").box(-8, -25, 16, 1, "#ffc48a").box(-7, -22, 14, 9, "#d9772c").box(-7, -22, 14, 1, "#a8561c").blob(-10, -10, 20, 6, "#e98a3c").box(-9, -10, 18, 1, "#ffc48a").box(-9, -5, 18, 1, "#a8561c")),
+  books: () => make(16, 16, 8, 14, (p) => p.box(-5, -4, 10, 3, "#d8503f").box(-4, -7, 9, 3, "#4a74c9").box(-5, -10, 9, 3, "#ecbb48").box(4, -4, 1, 3, "#fff6e4").box(4, -7, 1, 3, "#fff6e4").box(3, -10, 1, 3, "#fff6e4").box(-5, -4, 9, 1, "#f09080").box(-4, -7, 8, 1, "#8fb0ea").box(-5, -10, 8, 1, "#ffe08a")),
   crates: () => make(64, 44, 32, 42, (p) => { const crate = (x: number, y: number, s: number) => { p.slab(x, y - s, s, 4, s - 4, "#a8744a").box(x + 2, y - s + 6, s - 4, 1, dark("#a8744a", 0.55)).box(x + 2, y - 4, s - 4, 1, dark("#a8744a", 0.55)); }; crate(-28, 0, 18); crate(-8, 0, 16); crate(-22, -14, 15); p.box(13, -22, 13, 22, "#d8d2e6").box(11, -10, 17, 10, "#c2bad6").box(15, -23, 9, 1, "#f3eefb").box(18, -20, 1, 18, "#aaa0c4"); }),
 };
+const cushions = ["#e39a3c", "#4f9d7a", "#8a6cc4", "#d0607c"], covers = ["#3f8f98", "#c46a4a", "#7d6bb8"];
+const armchair = (c: string) => make(34, 36, 17, 32, (p) => {
+  p.blob(-11, -25, 22, 18, c).box(-10, -25, 20, 2, light(c, 0.22)).box(-9, -21, 18, 9, dark(c, 0.12)).box(-11, -11, 22, 4, dark(c, 0.35));
+  p.box(-9, -10, 18, 6, light(c, 0.12)).box(-9, -10, 18, 1, light(c, 0.35)).box(-9, -5, 18, 2, dark(c, 0.2)).box(-11, -3, 22, 3, dark(c, 0.45));
+  for (const x of [-14, 9]) p.box(x, -16, 5, 16, c).box(x, -17, 5, 3, light(c, 0.25)).box(x, -2, 5, 2, dark(c, 0.45)).box(x + 4, -14, 1, 12, dark(c, 0.2));
+});
+const beanSeat = (c: string) => make(34, 30, 17, 27, (p) => p.oval(0, -6, 13, 6, dark(c, 0.28)).oval(0, -13, 11, 9, dark(c, 0.12)).oval(-1, -14, 9, 7, c).oval(-1, -5, 11, 4, c).box(-7, -20, 6, 1, light(c, 0.35)).box(-9, -18, 3, 1, light(c, 0.35)).box(-8, -7, 9, 1, light(c, 0.3)));
 function arcade(c: string, screen: string): Thing {
   return make(22, 44, 11, 42, (p) => {
     p.box(-8, -38, 16, 38, c).box(6, -38, 2, 38, dark(c)).box(-8, -38, 2, 38, light(c)).box(-8, -38, 16, 6, dark(c, 0.15)).box(-6, -37, 12, 4, "#fff0b8").box(-4, -36, 2, 2, c).box(-1, -36, 2, 2, c).box(2, -36, 2, 2, c);
@@ -89,12 +96,19 @@ function arcade(c: string, screen: string): Thing {
 }
 export function thing(id: string): Thing {
   if (id.startsWith("desk:")) return desk(id.slice(5));
+  if (id.startsWith("bean") && id !== "beanbag") return beanSeat(cushions[Number(id.at(-1))]!);
+  if (id.startsWith("armchair")) return armchair(covers[Number(id.at(-1))]!);
   return (still[id] ?? still.plant!)();
 }
 /** Things a floor reward unlocks, and the reward's id. The crates are there until the arcade is. */
 export const rewardOf: Record<string, string> = { case: "case", tank: "tank", cat: "cat", garden: "garden", tree: "garden", cabinet1: "arcade", cabinet2: "arcade", claw: "arcade", seat: "arcade", crates: "locked", beanbag: "arcade" };
 /** Things that are redrawn when what they show changes. */
-export const changing = new Set(["case", "tank", "cat"]);
+export const changing = new Set(["case", "tank", "cat", "readlamp"]);
+/** Switched on only while an adviser is reading beside it. */
+export const readingLamp = (on: boolean): Thing => make(22, 44, 11, 42, (p) => {
+  const [a, b, c] = on ? ["#ffe7ac", "#ffd98a", "#fff6d8"] : ["#a99a86", "#8f8274", "#bcae98"];
+  p.box(-1, -28, 2, 27, "#4a4670").box(-5, -2, 10, 2, "#4a4670").box(-7, -32, 14, 5, b).box(-5, -39, 10, 7, a).box(-6, -36, 12, 4, a).box(-7, -28, 14, 1, dark(b, 0.25)).box(3, -38, 2, 10, dark(a, 0.12)).box(-4, -38, 2, 9, c);
+});
 
 const books = ["#d8503f", "#ecbb48", "#3f9d6b", "#6c9ad8", "#a07ad0", "#e58a35"];
 /** The archive holds one book for every finished task. */
@@ -157,7 +171,6 @@ export const cat = (frame: number): Thing => make(32, 20, 16, 17, (p) => {
 // Things that hang on walls. Their point is the middle.
 export function decor(id: string, now: Date): Thing {
   if (id === "clock") return clock(now.getHours(), now.getMinutes());
-  if (id === "elevator") return elevator();
   if (id === "whiteboard") return whiteboard();
   return poster(Number(id.at(-1)));
 }
@@ -173,7 +186,12 @@ const poster = (kind: number): Thing => make(24, 26, 12, 13, (p) => {
   if (kind === 2) p.box(-6, -7, 12, 2, "#4a74c9").box(-6, -3, 9, 1, "#a99cb8").box(-6, -1, 11, 1, "#a99cb8").box(-6, 1, 7, 1, "#a99cb8").box(-5, 4, 4, 4, "#ffcb5c").box(1, 4, 4, 4, "#8bd0a0");
 });
 const whiteboard = (): Thing => make(64, 28, 32, 14, (p) => p.box(-28, -10, 56, 20, "#c9c2dc").box(-26, -8, 52, 16, "#fdfbff").box(-23, -5, 9, 5, "#ffd98a").box(-10, -5, 9, 5, "#a9dcc0").box(-14, -3, 4, 1, "#8a83a8").box(-1, -3, 4, 1, "#8a83a8").box(3, -5, 9, 5, "#f5b0a8").box(-22, 3, 20, 1, "#6c9ad8").box(-22, 5, 13, 1, "#6c9ad8").box(15, -6, 8, 8, "#e6e0f2").box(16, -1, 2, 3, "#3f9d6b").box(19, -3, 2, 5, "#3f9d6b").box(-26, 9, 52, 1, "#8a83a8").box(8, 8, 5, 1, "#d8503f"));
-const elevator = (): Thing => make(34, 30, 17, 28, (p) => { p.box(-13, -24, 26, 24, "#5c5885").box(-10, -20, 20, 20, "#a9b0cf").box(-10, -20, 9, 20, "#bcc3df").box(-1, -20, 1, 20, "#4a4670").box(-9, -19, 1, 18, "#dfe4f5").box(-13, -24, 26, 1, "#8480b0").box(-4, -24, 8, 4, "#2b2547").box(11, -12, 1, 3, "#ffcb5c"); });
+/** The doors slide open only when someone arrives or leaves. */
+export const elevator = (open: boolean): Thing => make(34, 30, 17, 28, (p) => {
+  p.box(-13, -24, 26, 24, "#5c5885").box(-13, -24, 26, 1, "#8480b0").box(-4, -24, 8, 4, open ? "#ffcb5c" : "#2b2547").box(11, -12, 1, 3, "#ffcb5c");
+  if (open) p.box(-10, -20, 20, 20, "#ffe9b8").box(-10, -20, 20, 3, "#fff6dc").box(-10, -4, 20, 4, "#c9a26a").box(-10, -20, 3, 20, "#a9b0cf").box(7, -20, 3, 20, "#a9b0cf").box(-10, -20, 1, 20, "#dfe4f5");
+  else p.box(-10, -20, 20, 20, "#a9b0cf").box(-10, -20, 9, 20, "#bcc3df").box(-1, -20, 1, 20, "#4a4670").box(-9, -19, 1, 18, "#dfe4f5");
+});
 /** The floor's name over the corridor. */
 export const nameSign = (text: string, w: number, gold: boolean): Thing => make(w + 6, 24, w / 2 + 3, 12, (p) => {
   const c = gold ? "#ffcf4a" : "#7d4a34", ink = gold ? "#5a3414" : "#ffe9b8", x = -w / 2;

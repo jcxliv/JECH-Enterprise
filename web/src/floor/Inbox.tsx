@@ -2,7 +2,11 @@ import { useState, type ReactNode } from "react";
 import { post, type ApprovalRow, type OpenState, type TaskRow } from "../api.ts";
 import { Icon } from "../game/Art.tsx";
 import { Portrait } from "../game/Portrait.tsx";
+import { names } from "../project/words.ts";
 import { visit } from "../project/ProjectRoom.tsx";
+import { AdviceNotes } from "../team/Advice.tsx";
+import { BriefDraft } from "../team/Brief.tsx";
+import { aJob, withJob } from "../team/who.ts";
 import { useAction } from "../ui/useAction.tsx";
 
 /** Everything that waits for the owner. `showTask` opens one task's changes. */
@@ -11,12 +15,15 @@ export function Inbox({ s, showDiff, showTask }: { s: OpenState; showDiff: () =>
     <section className={`frame desk${s.approvals.length ? " busy" : ""}`} aria-label="Needs you">
       <h2>Needs you {s.approvals.length > 0 && <b>{s.approvals.length}</b>}</h2>
       {s.approvals.length === 0 && <p className="empty">Nothing right now. Approvals and questions appear here.</p>}
-      {s.approvals.map((a) => <Card key={a.id} a={a} tasks={s.tasks} goalText={s.goal?.text ?? ""} main={s.floor.main_branch} staff={s.agents.map((x) => x.name)} showDiff={showDiff} showTask={showTask} />)}
+      {s.approvals.map((a) => <Card key={a.id} a={a} s={s} showDiff={showDiff} showTask={showTask} />)}
     </section>
   );
 }
 
-function Card({ a, tasks, goalText, main, staff, showDiff, showTask }: { a: ApprovalRow; tasks: TaskRow[]; goalText: string; main: string; staff: string[]; showDiff: () => void; showTask?: (t: TaskRow) => void }) {
+interface Contractor { name: string; title: string; brief: string; why: string }
+
+function Card({ a, s, showDiff, showTask }: { a: ApprovalRow; s: OpenState; showDiff: () => void; showTask?: (t: TaskRow) => void }) {
+  const { tasks } = s, main = s.floor.main_branch, goalText = s.goal?.text ?? "", staff = s.agents.map((x) => x.name);
   const [text, setText] = useState("");
   const { busy, run, problem } = useAction();
   const answer = (ok: boolean, words = text) => run(() => post(`approvals/${a.id}`, { ok, text: words }));
@@ -28,11 +35,44 @@ function Card({ a, tasks, goalText, main, staff, showDiff, showTask }: { a: Appr
       {body}{problem}<div className="buttons">{buttons}</div>
     </article>
   );
-  if (a.kind === "plan") return card(`${a.actor}'s plan`, <>
+  if (a.kind === "plan") {
+    const plan = tasks.filter((t) => t.status === "proposed"), contractors: Contractor[] = p.contractors ?? [];
+    return card(`${a.actor}'s plan`, <>
     <p>{p.summary}</p>
-    <ol>{tasks.filter((t) => t.status === "proposed").map((t) => <li key={t.id}><b>{t.title}</b><br />{t.done_when}</li>)}</ol>
+    <ol>{plan.map((t) => <li key={t.id}><b>{t.title}</b><br />{t.done_when}
+      {(t.assignee || t.check_with.length > 0) && <ul className="tm-with">
+        {t.assignee && <li><Portrait name={t.assignee} /><span>Built by <b>{withJob(s, t.assignee)}</b></span></li>}
+        {t.check_with.map((n) => <li key={n}><Portrait name={n} /><span><b>{withJob(s, n)}</b> looks at it before Quinn's review</span></li>)}
+      </ul>}
+    </li>)}</ol>
+    {plan.some((t) => !t.assignee) && plan.some((t) => t.assignee) && <p className="for">Robin and Sam build the rest.</p>}
+    {contractors.length > 0 && <section className="tm-contract" aria-label="Contractors in this plan">
+      <h4>{contractors.length === 1 ? "This plan brings in a contractor" : `This plan brings in ${contractors.length} contractors`}</h4>
+      <ul>{contractors.map((c) => <li key={c.name}><Portrait name={c.name} badge /><div>
+        <b>{c.name}, {c.title}</b>
+        {c.why && <p>{c.why}</p>}
+        <p className="for">Works on: {names(plan.filter((t) => t.assignee === c.name).map((t) => t.title))}</p>
+        <details><summary>Job description</summary><p>{c.brief}</p></details>
+      </div></li>)}</ul>
+      <p className="for">Nobody starts before you approve. They leave when their tasks are done, and use your Claude plan like any builder.</p>
+      <button disabled={busy} onClick={() => answer(false, "Plan this without contractors. Use the people who already work here.")}>Ask for a plan without {contractors.length === 1 ? "one" : "them"}</button>
+    </section>}
     {note("Want something different?", "Tell Morgan what to change")}
   </>, <><button className="main" disabled={busy || !!text.trim()} onClick={() => answer(true)}>Approve plan</button><button disabled={busy || !text.trim()} onClick={() => answer(false)}>Send back</button></>);
+  }
+  if (a.kind === "hire") {
+    const now = task?.worker ?? "the same builder";
+    return card(`Bring in ${aJob(p.title)}?`, <>
+    <p>{now} tried this task twice and it still has a problem. {a.actor} thinks a contractor should take over for the last try.</p>
+    {p.why && <p><b>Why:</b> {p.why}</p>}
+    <details><summary>What they will focus on</summary><p>{p.brief}</p></details>
+    <p className="for">A contractor leaves when the task is done, and uses your Claude plan like any builder.</p>
+  </>, <><button className="main" disabled={busy} onClick={() => answer(true)}>Bring them in</button><button disabled={busy} onClick={() => answer(false)}>Let {now} try once more</button></>);
+  }
+  if (a.kind === "brief") return <article className="card brief">
+    <header><Portrait name={a.actor} /><div><h3>{a.actor}'s draft of the project brief</h3><p className="for">What {s.floor.name} is for</p></div></header>
+    <BriefDraft a={a} now={s.floor.brief} />
+  </article>;
   if (a.kind === "command") return card(`${a.actor} wants to ${p.tool === "Bash" ? "run a command" : `use ${p.tool}`}`, <>
     <pre>{p.tool === "Bash" ? p.input.command : JSON.stringify(p.input, null, 2)}</pre>
     {note("If you refuse, say why (optional)", "Use the existing helper instead")}
@@ -57,6 +97,7 @@ function Card({ a, tasks, goalText, main, staff, showDiff, showTask }: { a: Appr
     {p.skipped?.length > 0 && <p className="warn">Not included: {p.skipped.join(", ")}</p>}
     {p.mission && p.refused > 0 && <p>Requests refused while you were away: {p.refused}</p>}
     {p.testChanges && <p className="warn">Existing tests were changed: {p.testChanges}. Check these before you approve.</p>}
+    <AdviceNotes list={p.advice ?? []} />
     <pre>{p.stat}</pre><div className="buttons"><button onClick={showDiff}>View all changes</button><button onClick={() => visit(a.floor_id, { view: "try", version: "work" })}>Try it first</button></div>
     {note("Want changes first?", "Tell the team what to fix")}
   </>, <><button className="main" disabled={busy || !!text.trim()} onClick={() => answer(true)}>{busy ? "Merging…" : `Merge into ${main}`}</button><button disabled={busy || !text.trim()} onClick={() => answer(false)}>Ask for changes</button></>);

@@ -20,6 +20,7 @@
 .agent .portrait { grid-row: 1 / 4; } .agent .name { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .agent .name strong { font: 400 20px/1.1 var(--pixel); }
 .agent .role { color: var(--soft); font-size: 13px; line-height: 1.35; } .agent .xp { height: 8px; }
 .agent .now { grid-column: 1 / -1; margin-top: 8px; padding: 3px 8px; font-size: 13px; color: var(--go); background: var(--night); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team .hired .agent { grid-template-columns: 36px minmax(0, 1fr); padding: 8px 10px; } .team .hired .portrait { width: 36px; height: 36px; grid-row: 1 / 3; align-self: start; } .team .hired .xp { display: none; } .team .hired .now { margin-top: 5px; }
 .agent.idle .now { color: var(--soft); } .agent.waiting .now { color: var(--lamp); } .agent[aria-pressed=true] { outline: 3px solid var(--lamp); outline-offset: 2px; }
 
 /* The quest board: paper notes pinned to cork. Paper turns the ink dark, and everything on it follows. */
@@ -39,9 +40,9 @@
 /* The mission desk. */
 .desk.busy > h2 { color: var(--lamp); }
 .card { position: relative; padding: 14px; margin: 3px 3px 14px; display: grid; gap: 10px; box-shadow: 0 -3px 0 var(--edge), 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 -4px 0 #d8bd85, inset 0 6px 0 #c65a43; padding-top: 20px; }
-.card:last-child { margin-bottom: 3px; } .card.plan { box-shadow: 0 -3px 0 var(--edge), 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 -4px 0 #d8bd85, inset 0 6px 0 #4a74c9; } .card.merge, .card.task { box-shadow: 0 -3px 0 var(--edge), 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 -4px 0 #d8bd85, inset 0 6px 0 #3f9d6b; }
+.card:last-child { margin-bottom: 3px; } .card.plan { box-shadow: 0 -3px 0 var(--edge), 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 -4px 0 #d8bd85, inset 0 6px 0 #4a74c9; } .card.hire, .card.brief { box-shadow: 0 -3px 0 var(--edge), 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 -4px 0 #d8bd85, inset 0 6px 0 #d9772c; } .card.merge, .card.task { box-shadow: 0 -3px 0 var(--edge), 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 -4px 0 #d8bd85, inset 0 6px 0 #3f9d6b; }
 .card > header { display: flex; gap: 12px; align-items: center; } .card h3 { font-size: 16px; line-height: 1.3; } .card .for { color: var(--soft); font-size: 13px; }
-.card ol { display: grid; gap: 8px; padding-left: 0; font-size: 14px; counter-reset: step; } .card ol li { counter-increment: step; position: relative; padding-left: 32px; } .card ol li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 22px; font: 20px/20px var(--pixel); text-align: center; color: #fff3dc; background: #4a74c9; }
+.card ol { display: grid; gap: 8px; padding-left: 0; font-size: 14px; counter-reset: step; } .card ol > li { counter-increment: step; position: relative; padding-left: 32px; } .card ol > li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 22px; font: 20px/20px var(--pixel); text-align: center; color: #fff3dc; background: #4a74c9; }
 .card ul { list-style: square; padding-left: 20px; } .card pre { border: 2px solid var(--line); } .card .report { white-space: pre-wrap; max-height: 260px; overflow: auto; } .card > button { justify-self: start; } .card > button, .card .buttons button:not(.main), .quest button { --button: #6a578f; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; } .card .buttons { border-top: 2px dashed #cdb07a; padding-top: 12px; }
 /* The main choice stands out but the other stays just as easy to reach. */
@@ -52,5 +53,5 @@
 .log li p { white-space: pre-wrap; max-height: 130px; overflow: auto; } .log .ev-problem p, .log .ev-tests-failed p, .log .ev-sent-back p { color: var(--stop); } .log .ev-finished i, .log .ev-merged i, .log .ev-tests-passed i { color: var(--go); }
 
 @media (max-width: 1250px) { .team { grid-template-columns: repeat(2, minmax(0, 1fr)); } .board { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .board .none { display: none; } }
-@media (max-width: 560px) { .team { gap: 4px; } .agent { grid-template-columns: 24px minmax(0, 1fr); padding: 8px; gap: 1px 10px; } .agent .portrait { width: 24px; height: 24px; } .agent .name { gap: 4px; } .agent .name strong { white-space: nowrap; } .agent .role { font-size: 12px; } .board { grid-template-columns: minmax(0, 1fr); } .who { max-width: 190px; } }
+@media (max-width: 560px) { .team { gap: 4px; } .agent { grid-template-columns: 24px minmax(0, 1fr); padding: 8px; gap: 1px 10px; } .agent .portrait, .team .hired .portrait { width: 24px; height: 24px; } .team .hired .agent { grid-template-columns: 24px minmax(0, 1fr); padding: 8px; } .agent .name { gap: 4px; } .agent .name strong { white-space: nowrap; } .agent .role { font-size: 12px; } .board { grid-template-columns: minmax(0, 1fr); } .who { max-width: 190px; } }
 @media (prefers-reduced-motion: reduce) { .xp i { transition: none; } }
