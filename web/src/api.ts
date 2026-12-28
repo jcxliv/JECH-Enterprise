@@ -1,10 +1,12 @@
-import type { AgentState, ApprovalRow, EventRow, FloorRow, GoalRow, TaskRow, UsageState } from "../../server/core/types.ts";
+import type { AgentState, ApprovalRow, EventRow, FloorRow, GoalRow, MissionRow, Mode, TaskRow, UsageState } from "../../server/core/types.ts";
+import type { Progress } from "../../server/game/types.ts";
 
-export type { AgentState, ApprovalRow, EventRow, GoalRow, TaskRow, UsageState };
+export type { AgentState, ApprovalRow, EventRow, FloorRow, GoalRow, MissionRow, Mode, Progress, TaskRow, UsageState };
+export type Mission = MissionRow & { milestones: { id: number; text: string; status: GoalRow["status"]; done: number; skipped: number; total: number }[] };
 export type State =
   | { floor: null; sandboxed: boolean; problem: string }
   | {
-      floor: FloorRow; sandboxed: boolean; problem: string; goal: GoalRow | null; finishedTasks: number;
+      floor: FloorRow; sandboxed: boolean; problem: string; goal: GoalRow | null; mission: Mission | null; lastMission: MissionRow | null; progress: Progress; finishedTasks: number;
       tasks: TaskRow[]; approvals: ApprovalRow[]; agents: AgentState[]; usage: UsageState; events: EventRow[];
     };
 export type OpenState = Exclude<State, { floor: null }>;
@@ -16,6 +18,7 @@ async function read(res: Response) {
 }
 export const post = (path: string, body: unknown = {}) =>
   fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(read);
+export const get = <T,>(path: string): Promise<T> => fetch(`/api/${path}`).then(read);
 export const getDiff = (path: string): Promise<string> => fetch(`/api/${path}`).then(read).then((b) => b.diff);
 
 export function listen(onState: (s: State) => void, onLink: (up: boolean) => void): () => void {

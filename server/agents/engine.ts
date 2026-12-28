@@ -19,7 +19,8 @@ export interface AgentStart {
   instructions?: string;
   permissionMode?: "manual" | "acceptEdits" | "plan";
   allowedTools?: string[];
-  disallowedTools?: string[];
+  /** The only built-in tools the agent has. Platform tools are separate. */
+  tools?: string[];
   /** Platform MCP endpoint, with a token that belongs to this agent only. */
   platform?: { url: string; token: string };
   /** Extra Claude Code settings, e.g. sandbox rules. */

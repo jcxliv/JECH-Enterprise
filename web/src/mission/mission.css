@@ -1,0 +1,18 @@
+.goal fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; min-width: 0; }
+.goal legend { font-weight: 600; font-size: 14px; padding: 0 0 6px; }
+.goal fieldset label { display: flex; gap: 10px; align-items: start; padding: 10px 12px; background: var(--panel); border-radius: 4px; cursor: pointer; font-weight: 400; }
+.goal fieldset label:has(:checked) { box-shadow: inset 0 0 0 2px var(--lamp); }
+.goal fieldset label:has(:focus-visible) { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.goal fieldset input { margin: 4px 0 0; accent-color: var(--lamp); }
+.goal fieldset small { display: block; }
+.mi-last { color: var(--soft); } .mi-last b { color: var(--ink); } .mi-last a { color: var(--lamp); }
+.mi-limits { display: grid; grid-template-columns: 140px 120px 1fr; gap: 12px; align-items: end; }
+.mi-finish { margin-top: 6px; color: var(--soft); } .mi-finish b { color: var(--ink); }
+.mi-panel { display: grid; grid-template-columns: 1fr auto; } .mi-panel .confirm { max-width: 320px; justify-content: end; }
+.mi-stones { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.mi-stones li { background: var(--panel); border-left: 4px solid var(--line); border-radius: 4px; padding: 6px 12px; font-size: 14px; }
+.mi-stones li small { display: block; }
+.mi-stones .is-banked, .mi-stones .is-complete { border-color: var(--go); } .mi-stones .is-stopped { border-color: var(--stop); }
+.mi-stones .is-planning, .mi-stones .is-running, .mi-stones .is-awaiting_plan, .mi-stones .is-awaiting_merge { border-color: var(--lamp); }
+.goal .mi-used { grid-column: 1 / -1; color: var(--soft); font-size: 13px; }
+@media (max-width: 640px) { .mi-limits { grid-template-columns: 1fr 1fr; } .mi-limits small { grid-column: 1 / -1; } .mi-panel { grid-template-columns: 1fr; } .mi-panel .confirm { justify-content: start; } }

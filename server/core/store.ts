@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { assertTransition } from "./tasks.ts";
-import type { ApprovalKind, ApprovalRow, EventRow, FloorRow, GoalRow, PlannedTask, TaskRow, TaskStatus } from "./types.ts";
+import type { ApprovalKind, ApprovalRow, EventRow, FloorRow, GoalRow, MissionRow, Mode, PlannedTask, TaskRow, TaskStatus } from "./types.ts";
 
 const schema = `
 CREATE TABLE IF NOT EXISTS floors (
@@ -27,6 +27,36 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_by_floor ON events (floor_id, id);
 `;
 
+// Each step upgrades a database made by an earlier version.
+const upgrades: ((db: DatabaseSync) => void)[] = [
+  (db) => {
+    db.exec(`
+      ALTER TABLE floors ADD COLUMN start_command TEXT NOT NULL DEFAULT '';
+      ALTER TABLE goals ADD COLUMN mode TEXT NOT NULL DEFAULT 'milestone';
+      ALTER TABLE goals ADD COLUMN mission_id INTEGER REFERENCES missions(id);
+      ALTER TABLE goals ADD COLUMN merge_sha TEXT;
+      ALTER TABLE goals ADD COLUMN merged_at INTEGER;
+      ALTER TABLE goals ADD COLUMN undone INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE tasks ADD COLUMN done_at INTEGER;
+      CREATE TABLE missions (
+        id INTEGER PRIMARY KEY, floor_id INTEGER NOT NULL REFERENCES floors(id), text TEXT NOT NULL, finish TEXT NOT NULL,
+        mode TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'running', max_hours REAL NOT NULL, max_tasks INTEGER NOT NULL,
+        created_at INTEGER NOT NULL, ended_at INTEGER, report TEXT NOT NULL DEFAULT '');
+    `);
+    // The first version only logged where main ended up, so recover it from there.
+    db.exec("UPDATE tasks SET done_at = (SELECT max(ts) FROM events WHERE task_id = tasks.id AND type = 'finished') WHERE status = 'done'");
+    for (const { id: floor } of db.prepare("SELECT id FROM floors").all() as { id: number }[]) {
+      const goals = db.prepare("SELECT id FROM goals WHERE floor_id = ? AND status = 'complete' ORDER BY id").all(floor) as { id: number }[];
+      const merges = db.prepare("SELECT ts, text FROM events WHERE floor_id = ? AND type = 'merged' ORDER BY id").all(floor) as { ts: number; text: string }[];
+      if (goals.length !== merges.length) continue;
+      goals.forEach((g, i) => {
+        const sha = / is now at ([0-9a-f]{8})\.$/.exec(merges[i]!.text)?.[1] ?? null;
+        db.prepare("UPDATE goals SET merge_sha = ?, merged_at = ? WHERE id = ?").run(sha, merges[i]!.ts, g.id);
+      });
+    }
+  },
+];
+
 type TaskPatch = Partial<Pick<TaskRow, "attempts" | "worker" | "session_id" | "feedback" | "summary" | "test_changes">>;
 
 export class Store {
@@ -39,6 +69,12 @@ export class Store {
     this.db = new DatabaseSync(file);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.db.exec(schema);
+    const version = (this.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+    for (let v = version; v < upgrades.length; v++) {
+      this.db.exec("BEGIN");
+      try { upgrades[v]!(this.db); this.db.exec(`PRAGMA user_version = ${v + 1}; COMMIT`); }
+      catch (err) { this.db.exec("ROLLBACK"); throw err; }
+    }
   }
   close(): void { this.db.close(); }
 
@@ -66,11 +102,11 @@ export class Store {
     return row;
   }
   activeFloor(): FloorRow | undefined { return this.one("SELECT * FROM floors WHERE archived = 0 ORDER BY id DESC LIMIT 1"); }
-  updateFloor(id: number, fields: Partial<Pick<FloorRow, "paused" | "archived">>): void { this.patch("floors", id, fields); }
+  updateFloor(id: number, fields: Partial<Pick<FloorRow, "paused" | "archived" | "test_command" | "setup_command" | "start_command" | "model">>): void { this.patch("floors", id, fields); }
 
   // Goals
-  addGoal(floorId: number, text: string): GoalRow {
-    const id = this.write("INSERT INTO goals (floor_id, text, status, created_at) VALUES (?,?,'planning',?)", floorId, text, Date.now());
+  addGoal(floorId: number, text: string, mode: Mode = "milestone", missionId: number | null = null): GoalRow {
+    const id = this.write("INSERT INTO goals (floor_id, text, status, mode, mission_id, created_at) VALUES (?,?,'planning',?,?,?)", floorId, text, mode, missionId, Date.now());
     return this.goal(id);
   }
   goal(id: number): GoalRow {
@@ -83,9 +119,30 @@ export class Store {
     return this.one<{ n: number }>("SELECT count(*) AS n FROM tasks JOIN goals ON goals.id = goal_id WHERE floor_id = ? AND tasks.status = 'done'", floorId)!.n;
   }
   activeGoal(floorId: number): GoalRow | undefined {
-    return this.one("SELECT * FROM goals WHERE floor_id = ? AND status NOT IN ('complete','stopped') ORDER BY id DESC LIMIT 1", floorId);
+    return this.one("SELECT * FROM goals WHERE floor_id = ? AND status NOT IN ('complete','stopped','banked') ORDER BY id DESC LIMIT 1", floorId);
   }
-  updateGoal(id: number, fields: Partial<Pick<GoalRow, "status" | "summary" | "manager_session">>): void { this.patch("goals", id, fields); }
+  updateGoal(id: number, fields: Partial<Pick<GoalRow, "text" | "status" | "summary" | "manager_session" | "merge_sha" | "merged_at" | "undone">>): void { this.patch("goals", id, fields); }
+  /** Drop a goal that never got a plan. */
+  removeGoal(id: number): void { this.write("DELETE FROM goals WHERE id = ? AND NOT EXISTS (SELECT 1 FROM tasks WHERE goal_id = goals.id)", id); }
+  /** Every goal on a floor, oldest first. */
+  goals(floorId: number): GoalRow[] { return this.all("SELECT * FROM goals WHERE floor_id = ? ORDER BY id", floorId); }
+
+  // Missions
+  addMission(m: Pick<MissionRow, "floor_id" | "text" | "finish" | "mode" | "max_hours" | "max_tasks">): MissionRow {
+    return this.mission(this.write("INSERT INTO missions (floor_id, text, finish, mode, max_hours, max_tasks, created_at) VALUES (?,?,?,?,?,?,?)",
+      m.floor_id, m.text, m.finish, m.mode, m.max_hours, m.max_tasks, Date.now()));
+  }
+  mission(id: number): MissionRow {
+    const row = this.one<MissionRow>("SELECT * FROM missions WHERE id = ?", id);
+    if (!row) throw new Error("no such mission");
+    return row;
+  }
+  activeMission(floorId: number): MissionRow | undefined {
+    return this.one("SELECT * FROM missions WHERE floor_id = ? AND status NOT IN ('complete','stopped') ORDER BY id DESC LIMIT 1", floorId);
+  }
+  lastMission(floorId: number): MissionRow | undefined { return this.one("SELECT * FROM missions WHERE floor_id = ? ORDER BY id DESC LIMIT 1", floorId); }
+  missionGoals(id: number): GoalRow[] { return this.all("SELECT * FROM goals WHERE mission_id = ? ORDER BY id", id); }
+  updateMission(id: number, fields: Partial<Pick<MissionRow, "status" | "ended_at" | "report">>): void { this.patch("missions", id, fields); }
 
   // Tasks
   replacePlan(goalId: number, tasks: PlannedTask[]): void {
@@ -108,7 +165,7 @@ export class Store {
   /** The only way a task changes status. */
   moveTask(id: number, to: TaskStatus, fields: TaskPatch = {}): void {
     assertTransition(this.task(id).status, to);
-    this.patch("tasks", id, { ...fields, status: to });
+    this.patch("tasks", id, { ...fields, status: to, ...(to === "done" ? { done_at: Date.now() } : {}) });
   }
   updateTask(id: number, fields: TaskPatch): void { this.patch("tasks", id, { ...fields }); }
 
@@ -126,6 +183,8 @@ export class Store {
   pending(floorId: number): ApprovalRow[] {
     return this.all<any>("SELECT * FROM approvals WHERE floor_id = ? AND status = 'pending' ORDER BY id", floorId).map(this.toApproval);
   }
+  /** Tasks that were ever handed to the owner as stuck. */
+  blockedTasks(floorId: number): number[] { return this.all<{ id: number }>("SELECT DISTINCT task_id AS id FROM approvals WHERE floor_id = ? AND kind = 'blocked' AND task_id IS NOT NULL", floorId).map((r) => r.id); }
   closeApproval(id: number, status: "approved" | "refused" | "expired", answer = ""): void {
     if (this.approval(id).status !== "pending") throw new Error("this request was already answered");
     this.patch("approvals", id, { status, answer });
@@ -134,6 +193,9 @@ export class Store {
   // Events
   log(floorId: number, actor: string, type: string, text: string, taskId: number | null = null): void {
     this.write("INSERT INTO events (floor_id, task_id, ts, actor, type, text) VALUES (?,?,?,?,?,?)", floorId, taskId, Date.now(), actor, type, text.slice(0, 4000));
+  }
+  countEvents(floorId: number, type: string, since: number): number {
+    return this.one<{ n: number }>("SELECT count(*) AS n FROM events WHERE floor_id = ? AND type = ? AND ts >= ?", floorId, type, since)!.n;
   }
   events(floorId: number, limit = 300): EventRow[] {
     return this.all<EventRow>("SELECT * FROM events WHERE floor_id = ? ORDER BY id DESC LIMIT ?", floorId, limit).reverse();

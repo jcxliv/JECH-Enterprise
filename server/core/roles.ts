@@ -1,4 +1,4 @@
-import type { FloorRow, GoalRow, TaskRow } from "./types.ts";
+import type { FloorRow, GoalRow, MissionRow, TaskRow } from "./types.ts";
 import type { TestChange } from "./git.ts";
 import { MAX_TASKS } from "./tasks.ts";
 
@@ -22,6 +22,24 @@ To plan, read what you need, then call propose_plan once. Rules for a good plan:
 Use ask_owner only for a choice that would change the plan and that the project cannot answer.`;
 }
 export const planPrompt = (goal: GoalRow) => `The owner's goal for this floor:\n\n${goal.text}\n\nPlan it, then call propose_plan.`;
+
+/** One milestone of a mission. The manager sees what really happened, not what it hoped for. */
+export function missionPrompt(m: MissionRow, earlier: { goal: GoalRow; tasks: TaskRow[] }[], tasksLeft: number): string {
+  const history = earlier.map(({ goal, tasks }, i) => `Milestone ${i + 1}: ${goal.text}\n` + (tasks.length
+    ? tasks.map((t) => t.status === "done" ? `- done: ${t.title}. ${t.summary ?? ""}` : `- NOT done: ${t.title}. ${(t.feedback ?? "").slice(0, 600)}`).join("\n")
+    : "- nothing was finished")).join("\n\n");
+  return `You are leading a mission. The owner wants:\n\n${m.text}\n\nThe mission is finished when:\n${m.finish}\n\n`
+    + (history ? `So far, already in the project you see:\n\n${history}\n\n` : "")
+    + `First check the project itself against the finish condition.
+- If it is fully met, call finish_mission with the evidence. Do not add work the owner did not ask for.
+- Otherwise plan only the next milestone: the smallest useful step that leaves the project working. Call propose_plan with a short milestone name. At most ${tasksLeft} task${tasksLeft === 1 ? " is" : "s are"} left for the whole mission.
+- If something was not done, change the approach instead of repeating it.`
+    + (earlier.length ? "" : "\n- If the finish condition is too vague to check, ask the owner one question now, before planning.");
+}
+export const notFinishedPrompt = (why: string) => `The mission is not finished yet:\n\n${why}\n\nPlan the next milestone with propose_plan.`;
+export const missionCheckPrompt = (m: MissionRow, evidence: string) =>
+  `This is a check of a whole mission, not of one change. The owner wanted:\n\n${m.text}\n\nIt is finished when:\n${m.finish}\n\nThe manager says it is finished because:\n${evidence}\n\nThe official tests pass. Read the project and decide for yourself. Approve only if every part of the finish condition is really met. Otherwise say exactly what is missing.`;
+
 export const replanPrompt = (feedback: string) => `The owner wants the plan changed:\n\n${feedback}\n\nCall propose_plan again with the full new plan.`;
 export const managerQuestion = (from: string, task: TaskRow, question: string) =>
   `${from}, working on "${task.title}", asks:\n\n${question}\n\nAnswer directly in your reply, in a few sentences. Do not call propose_plan.`;
@@ -54,6 +72,6 @@ Ask for changes only for real problems, not for taste. Then call review once.`;
 export function reviewPrompt(task: TaskRow, diff: string, testChanges: TestChange[]): string {
   const limit = 60_000;
   const shown = diff.length > limit ? `${diff.slice(0, limit)}\n[cut: read the files for the rest]` : diff;
-  const flagged = testChanges.length ? `\n\nExisting tests were changed, check these closely:\n${testChanges.map((t) => `- ${t.file} (${t.change})`).join("\n")}` : "";
+  const flagged = testChanges.length ? `\n\nExisting test files were changed. Make sure nothing was weakened, skipped or removed:\n${testChanges.map((t) => `- ${t.file} (${t.change})`).join("\n")}` : "";
   return `Task: ${task.title}\n${task.description}\n\nDone when: ${task.done_when}\n\nBuilder's summary: ${task.summary}\nThe official tests passed.${flagged}\n\nThe change:\n${shown}`;
 }
