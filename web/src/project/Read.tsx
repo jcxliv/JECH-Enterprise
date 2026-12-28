@@ -9,9 +9,9 @@ import type { Go } from "./ProjectRoom.tsx";
 import { ago } from "./words.ts";
 
 /** Kinds of floors that make something to read, and where they keep it. */
-export const TEXTS: Partial<Record<string, { folder: string; name: string; read: string; none: string }>> = {
-  research: { folder: "reports/", name: "Reports", read: "Read the report", none: "Ask a question on the Floor tab. The answer becomes a report here, with a source for every claim." },
-  writing: { folder: "texts/", name: "Texts", read: "Read the text", none: "Give the team a first goal on the Floor tab. What they write appears here." },
+export const TEXTS: Partial<Record<string, { folder: string; name: string; read: string; approve: string; none: string }>> = {
+  research: { folder: "reports/", name: "Reports", read: "Read the report", approve: "Approve the report", none: "Ask a question on the Floor tab. The answer becomes a report here, with a source for every claim." },
+  writing: { folder: "texts/", name: "Texts", read: "Read the text", approve: "Approve the text", none: "Give the team a first goal on the Floor tab. What they write appears here." },
 };
 
 /** What this floor wrote, set like a page in a book. Work that waits for approval can be read as well. */

@@ -40,7 +40,7 @@ export function Inbox({ s, ...looks }: { s: OpenState } & Looks) {
   return (
     <section className={`frame desk${s.approvals.length ? " busy" : ""}`} aria-label="Needs you">
       <h2>Needs you {s.approvals.length > 0 && <b>{s.approvals.length}</b>}</h2>
-      {said && <div className="lb-said" role="status"><Icon kind="hello" color="#7fe0a8" /><p>{said}</p><button className="quiet" onClick={() => setSaid("")}>Close</button></div>}
+      {said && <div className="lb-said is-news" role="status"><Icon kind="turn" color="#ffcb5c" /><p>{said}</p><button className="quiet" onClick={() => setSaid("")}>Close</button></div>}
       {s.approvals.length === 0 && <p className="empty">Nothing right now. Approvals and questions appear here.</p>}
       {s.approvals.map((a) => <ApprovalCard key={a.id} a={a} s={s} done={(_ok, _text, note = "") => setSaid(note)} {...looks} />)}
     </section>
@@ -76,7 +76,7 @@ export function ApprovalCard({ a, s, showDiff, showTask, done }: { a: ApprovalRo
     });
     if (sent) done?.(ok, words, note); else mine.delete(a.id);
   };
-  const p = a.payload, task = tasks.find((t) => t.id === a.task_id);
+  const p = a.payload, texts = TEXTS[s.floor.kind], task = tasks.find((t) => t.id === a.task_id);
   const note = (label: string, placeholder: string) => <label>{label}<textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} /></label>;
   const card = (body: ReactNode, buttons: ReactNode) => (
     <article className={`card ${a.kind}`}>
@@ -164,14 +164,14 @@ export function ApprovalCard({ a, s, showDiff, showTask, done }: { a: ApprovalRo
     {p.mission && p.milestones?.length > 0 && <div><b>Milestones in this merge</b><ul>{p.milestones.map((m: string, i: number) => <li key={i}>{m}</li>)}</ul></div>}
     {p.mission && p.finished === false && <p className="warn">The mission ended before its finish condition was met.</p>}
     <Checked by={p.checked ?? "tests"} reviewer={reviewer} />
-    {p.pictures?.length > 0 ? <Pictures floor={a.floor_id} list={p.pictures} /> : hasPages(s.floor.kind) && <SeePages s={s} short />}
+    {p.pictures?.length > 0 ? <Pictures floor={a.floor_id} card={a.id} list={p.pictures} /> : hasPages(s.floor.kind) && <SeePages s={s} short />}
     {p.skipped?.length > 0 && <p className="warn">Not included: {p.skipped.join(", ")}</p>}
     {p.mission && p.refused > 0 && <p>Requests refused while you were away: {p.refused}</p>}
     {p.testChanges && <p className="warn">Existing tests were changed: {p.testChanges}. Check these before you approve.</p>}
     <AdviceNotes list={p.advice ?? []} />
-    <pre>{p.stat}</pre><div className="buttons">{TEXTS[s.floor.kind] ? <button onClick={() => visit(a.floor_id, { view: "read" })}>{TEXTS[s.floor.kind]!.read}</button> : <button onClick={() => visit(a.floor_id, { view: "try", version: "work" })}>Try it first</button>}<button onClick={showDiff}>View all changes</button></div>
+    {!texts && <pre>{p.stat}</pre>}<div className="buttons">{texts ? <button onClick={() => visit(a.floor_id, { view: "read" })}>{texts.read}</button> : <button onClick={() => visit(a.floor_id, { view: "try", version: "work" })}>Try it first</button>}<button onClick={showDiff}>View all changes</button></div>
     {note("Want changes first?", "Tell the team what to fix")}
-  </>, <><button className="main" disabled={busy || !!text.trim()} onClick={() => answer(true)}>{busy ? "Merging…" : `Merge into ${main}`}</button><button disabled={busy || !text.trim()} onClick={() => answer(false)}>Ask for changes</button></>);
+  </>, <><button className="main" disabled={busy || !!text.trim()} onClick={() => answer(true)}>{busy ? "Merging…" : texts?.approve ?? `Merge into ${main}`}</button><button disabled={busy || !text.trim()} onClick={() => answer(false)}>Ask for changes</button></>);
 }
 
 /** How the work was checked, without promising more than happened. */

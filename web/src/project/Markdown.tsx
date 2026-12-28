@@ -11,7 +11,7 @@ const inlineRule = /(`{1,3})([^]{0,400}?[^`])\1(?!`)|!\[([^\]]{0,300})\]\([^)]{0
 
 /** Bold, code and links inside a sentence. */
 export function Inline({ text, open, cite }: { text: string; open?: OpenFile; cite?: Cite }): ReactNode {
-  const out: ReactNode[] = [], plain = (t: string) => { if (cite) t.split(/\[(\d{1,3})\]/).forEach((x, i) => out.push(i % 2 ? <Fragment key={`c${out.length}`}>{cite(x)}</Fragment> : x)); else out.push(t); };
+  const out: ReactNode[] = [], plain = (t: string) => { if (cite) t.split(/\[(\d{1,3})\]/).forEach((x, i, all) => out.push(i % 2 ? <Fragment key={`c${out.length}`}>{cite(x)}</Fragment> : i < all.length - 1 ? x.replace(/ $/, "\u00a0") : x)); else out.push(t); };
   let at = 0;
   for (const m of text.matchAll(inlineRule)) {
     const [all, , code, alt, label, href, bold, italic, bare] = m, key = m.index;

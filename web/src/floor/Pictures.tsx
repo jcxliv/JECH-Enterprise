@@ -8,7 +8,8 @@ const sizes = { desktop: "Desktop", phone: "Phone" } as const, times = ["before"
 const pageName = (page: string) => (page === "index.html" ? "Front page" : page === "the page" ? "The page" : page);
 
 /** Before and after of every page that changed, small on the card and large on a click. */
-export function Pictures({ floor, list }: { floor: number; list: Seen[] }) {
+export function Pictures({ floor, card, list }: { floor: number; /** A new card has new pictures under the same names, which the browser would not notice. */ card: number; list: Seen[] }) {
+  const from = `?floor=${floor}&card=${card}`;
   const pages = [...new Set(list.map((x) => x.page))], [page, setPage] = useState(pages[0]!), [size, setSize] = useState<Seen["size"]>("desktop"), [big, setBig] = useState<"before" | "after" | null>(null);
   const here = list.filter((x) => x.page === page), now = here.find((x) => x.size === size) ?? here[0] ?? list[0]!;
   const picks = (
@@ -22,21 +23,22 @@ export function Pictures({ floor, list }: { floor: number; list: Seen[] }) {
       <h4><Emblem id="camera" /> {now.before ? "Before and after" : "A new page"}</h4>
       {picks}
       <div className={`seen-pair is-${now.size}`}>{times.map((t) => <figure key={t}><figcaption>{t === "before" ? "Before" : "After"}</figcaption>
-        {now[t] ? <button type="button" onClick={() => setBig(t)} aria-label={`Look closer: ${pageName(now.page)}, ${sizes[now.size].toLowerCase()} size, ${t}`}><Shot floor={floor} s={now} t={t} /></button> : <p className="empty">This page is new.</p>}</figure>)}</div>
+        {now[t] ? <button type="button" onClick={() => setBig(t)} aria-label={`Look closer: ${pageName(now.page)}, ${sizes[now.size].toLowerCase()} size, ${t}`}><Shot from={from} s={now} t={t} small /></button> : <p className="empty">This page is new.</p>}</figure>)}</div>
       <small>Choose a picture to see it large.</small>
-      {big && <Closer floor={floor} s={now} first={big} picks={picks} close={() => setBig(null)} />}
+      {big && <Closer from={from} s={now} first={big} picks={picks} close={() => setBig(null)} />}
     </section>
   );
 }
 
-function Shot({ floor, s, t }: { floor: number; s: Seen; t: "before" | "after" }) {
-  const [gone, setGone] = useState(false), name = s[t]!;
+function Shot({ from, s, t, small }: { from: string; s: Seen; t: "before" | "after"; /** Only the top of a long page fits. */ small?: boolean }) {
+  const [gone, setGone] = useState(false), [more, setMore] = useState(false), name = s[t]!;
   useEffect(() => setGone(false), [name]);
-  return gone ? <span className="empty">This picture is not there any more.</span> : <img src={`/api/pictures/${name}?floor=${floor}`} alt={`${pageName(s.page)}, ${sizes[s.size].toLowerCase()} size, ${t}`} onError={() => setGone(true)} />;
+  if (gone) return <span className="empty">This picture is not there any more.</span>;
+  return <><img src={`/api/pictures/${name}${from}`} alt={`${pageName(s.page)}, ${sizes[s.size].toLowerCase()} size, ${t}`} onError={() => setGone(true)} onLoad={({ currentTarget: i }) => setMore(!!small && i.naturalHeight / i.naturalWidth > (i.clientHeight / i.clientWidth) * 1.15)} />{more && <span className="more" aria-hidden>More below</span>}</>;
 }
 
-/** Both pictures large. A narrow screen shows one at a time in the same place, so differences jump out. */
-function Closer({ floor, s, first, picks, close }: { floor: number; s: Seen; first: "before" | "after"; picks: ReactNode; close: () => void }) {
+/** Both pictures large and whole, starting at the top and scrolling together. A narrow screen shows one at a time in the same place, so differences jump out. */
+function Closer({ from, s, first, picks, close }: { from: string; s: Seen; first: "before" | "after"; picks: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null), wide = useWide("(min-width: 800px)"), [one, setOne] = useState(first), t = s.before ? one : "after";
   useEffect(() => { ref.current?.showModal(); }, []);
   return (
@@ -44,7 +46,7 @@ function Closer({ floor, s, first, picks, close }: { floor: number; s: Seen; fir
       <header><h2>{pageName(s.page)}</h2><button onClick={() => ref.current?.close()}>Close</button></header>
       <div className="seen-bar">{picks}{!wide && s.before && <div role="group" aria-label="Which one">{times.map((x) => <button key={x} type="button" aria-pressed={t === x} onClick={() => setOne(x)}>{x === "before" ? "Before" : "After"}</button>)}</div>}</div>
       <div className={`seen-view is-${s.size}`} tabIndex={0} role="group" aria-label="Pictures">
-        {times.filter((x) => s[x] && (wide || x === t)).map((x) => <figure key={x}>{wide && <figcaption>{x === "before" ? "Before" : "After"}</figcaption>}<Shot floor={floor} s={s} t={x} /></figure>)}
+        {times.filter((x) => s[x] && (wide || x === t)).map((x) => <figure key={x}>{wide && <figcaption>{x === "before" ? "Before" : "After"}</figcaption>}<Shot from={from} s={s} t={x} /></figure>)}
       </div>
     </dialog>
   );

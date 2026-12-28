@@ -25,14 +25,14 @@ function thanks(a: Need, ok: boolean, text: string): string {
 
 /** Everything that waits for the owner, on every floor. It can be answered right here. */
 export function Needs({ s }: { s: LobbyState }) {
-  const { needs } = s, [open, setOpen] = useState<number | null>(needs[0]?.id ?? null), [said, setSaid] = useState(""), before = useRef(needs.length), box = useRef<HTMLElement>(null);
+  const { needs } = s, [open, setOpen] = useState<number | null>(needs[0]?.id ?? null), [said, setSaid] = useState({ text: "", news: false }), before = useRef(needs.length), box = useRef<HTMLElement>(null);
   // Something new in an empty list opens by itself. After an answer the next one
   // stays folded, so a second click can never land on a card nobody has read.
-  useEffect(() => { if (!before.current && needs.length) { setOpen(needs[0]!.id); setSaid(""); } before.current = needs.length; }, [needs]);
-  useGone(needs, (a) => { setSaid(`${a.floorName}: ${movedOn(a)}`); if (open === a.id) setOpen(null); });
+  useEffect(() => { if (!before.current && needs.length) { setOpen(needs[0]!.id); setSaid((old) => (old.news ? old : { text: "", news: false })); } before.current = needs.length; }, [needs]);
+  useGone(needs, (a) => { setSaid({ text: `${a.floorName}: ${movedOn(a)}`, news: true }); if (open === a.id) setOpen(null); });
   const answered = (a: Need) => (ok: boolean, text: string, note = "") => {
     // With a note, something else happened first, so nothing is merged yet.
-    setSaid(note ? `${a.floorName}: ${note}` : thanks(a, ok, text)); setOpen(null);
+    setSaid(note ? { text: `${a.floorName}: ${note}`, news: true } : { text: thanks(a, ok, text), news: false }); setOpen(null);
     if (ok && !note && a.kind === "merge") play("merged");
     // A long card just folded, so go back to where the confirmation is.
     if (box.current!.getBoundingClientRect().top < 0) box.current!.scrollIntoView({ block: "start" });
@@ -40,7 +40,7 @@ export function Needs({ s }: { s: LobbyState }) {
   return (
     <section className={`frame desk${needs.length ? " busy" : ""}`} aria-label="Needs you" ref={box}>
       <h2>Needs you {needs.length > 0 && <b>{needs.length}</b>}</h2>
-      <div role="status">{said && <p className="lb-said"><Icon kind="done" color="#7fe0a8" /> {said}</p>}</div>
+      <div role="status">{said.text && <p className={`lb-said${said.news ? " is-news" : ""}`}><Icon kind={said.news ? "turn" : "done"} color={said.news ? "#ffcb5c" : "#7fe0a8"} /> <span>{said.text}</span></p>}</div>
       {needs.length === 0 && <p className="empty">Nothing right now. When any floor has a plan, a question or finished work for you, it appears here.</p>}
       <ul className="lb-needs">{needs.map((a) => (
         <li key={a.id} className={open === a.id ? "is-open" : ""}>

@@ -564,7 +564,7 @@ const engine = fakeEngine(async (t) => {
   await wait(1);
   if (t.role === "manager") {
     if (t.prompt.includes("asks:")) { await wait(4); return "Keep it separate, so the board stays clean."; }
-    if (t.prompt.startsWith("Write a short brief")) {
+    if (t.prompt.includes("propose_brief")) {
       await step(t, "Read", { file_path: "README.md" }, 3); await step(t, "Read", { file_path: look }, 3);
       await t.call("propose_brief", { text: project === "notes-web" ? "A small web page for jotting down notes, for one person on their own computer.\n\nIt must:\n- add a note in one step\n- keep notes between visits\n- make any note easy to find again\n\nLeft out on purpose: accounts, sharing and anything that needs a server.\n\nI am guessing that it should also work well on a phone." : `${exists("README.md") ? read("README.md").replace(/^#.*\n+/, "").split("\n\n")[0] : "A small project."}\n\nIt must stay small and work without an account.\n\nI am guessing that it is mostly used on a phone.` });
       return;
@@ -598,7 +598,7 @@ const engine = fakeEngine(async (t) => {
         assign_to: (hires && contractor?.title) || whoIs(builder) || undefined, check_with: [whoIs(checker)].filter(Boolean) })) });
     return;
   }
-  if (t.role === "reviewer") { await step(t, "Read", { file_path: "change" }, 5); await t.call("review", { approved: true, notes: "Meets the finish condition, and the tests cover it." }); return; }
+  if (t.role === "reviewer") { await step(t, "Read", { file_path: "change" }, 5); await t.call("review", { approved: true, notes: exists("reports") ? "I opened every source, and each one says what the report claims." : exists("texts") ? "It reads well and fits the other letters." : "Meets the finish condition, and the tests cover it." }); return; }
   if (t.role === "adviser") {
     const found = rules.includes("brought in for one question") && (lookups.find((x) => x.question === t.prompt.trim()) ?? { summary: "The files do not say. This is a scripted demo, so I did not really look.", findings: [] });
     await step(t, "Read", { file_path: "README.md" }, 4); await step(t, "Grep", { pattern: found ? "show" : "help" }, 4);
@@ -615,12 +615,13 @@ const engine = fakeEngine(async (t) => {
   if (seeded && job?.key === "search" && !again) { const { title, question } = lookups[0]!; await t.call("investigate", { title, question }); }
   if (job?.asks && !again) { t.emit({ type: "tool", id: "2", name: "mcp__jech__ask_manager", input: { question: job.asks } }); await t.call("ask_manager", { question: job.asks }); t.emit({ type: "tool_result", id: "2", ok: true }); }
   if (job?.runs && !again && !seeded) await t.call("approve", { tool_name: "Bash", input: { command: job.runs } });
-  await step(t, "Write", { file_path: job ? `${job.key}.js` : "README.md" }, seeded ? 12 : 5);
+  const text = exists("reports") || exists("texts");
+  await step(t, "Write", { file_path: job ? `${job.key}.${text ? "md" : "js"}` : "README.md" }, seeded ? 12 : 5);
   const write = (file: string, text: string) => t.write(file, text), help = exists("help.html") && !read("index.html").includes("help.html");
   const summary = job && !again ? (n < 3 && job.trouble ? job.trouble : job.edit)(read, write)
     : help ? (write("index.html", swap(read("index.html"), "        <p id=\"count\"", "        <a href=\"help.html\">Help</a>\n        <p id=\"count\"")), "Added a link to the help page next to the title.")
     : (write("README.md", `${exists("README.md") ? read("README.md") : ""}\nUpdated by the demo team.\n`), "Updated the README.");
-  await step(t, "Bash", { command: "npm test" }, seeded ? 6 : 3);
+  if (!text) await step(t, "Bash", { command: "npm test" }, seeded ? 6 : 3);
   await t.call("report_done", { summary, ...(job?.key === "odd" ? { learned: "Searching with only spaces shows every note, on purpose." } : {}), ...(seeded && job?.key === "box" ? { remaining: "On paper the new search box and the form are printed too, and the notes run off the page. You asked to find a note quickly, also in a printed board." } : {}) });
 });
 
