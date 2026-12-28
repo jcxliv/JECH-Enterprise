@@ -56,6 +56,12 @@ const hair: Record<string, { front: string[]; side: string[]; /** How far down i
   ], side: [
     "", "", ".....hhhhhhh..", "...hhhhllhhhh.", "..hhhhllhhhhhh", ".hhhhllhhhhhhd", ".hhhhlhhhhhdd.", ".hhhhhhhhhd...", ".hhhhhhhdd....", ".hhhhhhd......", ".hhhhd........", ".hhhd.........", ".dhd..........", "..d...........",
   ] },
+  /** Smooth and shoulder length, parted on one side. */
+  parted: { back: 13, front: [
+    "", "", "", "....hhhhhh....", "..hhhhhllhhh..", ".hhhhhllhhhhh.", ".hhhhllhhhhhh.", "hhhhhdhhhhhhhh", "hhhhd..dhhhhhh", "hhhd......dhhh", "hhd........dhh", "hhd........dhh", "hhd........dhh", "hhh........hhh", "hhh........hhh", ".hhd......dhh.", "..d........d..",
+  ], side: [
+    "", "", "", "....hhhhhh....", "..hhhllhhhhh..", ".hhhllhhhhhhh.", "hhhhlhhhhhhhh.", "hhhhhhhhhhhhhh", "hhhhhhhhhhhddh", "hhhhhhhhhdd..d", "hhhhhhhhd.....", "hhhhhhhd......", "hhhhhhhd......", "hhhhhhd.......", "hhhhhhd.......", ".hhhhd........", "..ddd.........",
+  ] },
   buzz: { back: 7, front: [
     "", "", "", "", "...hhhhhhhh...", "..hllhhhhhhh..", ".hlhhhhhhhhhh.", ".hhhhhhhhhhhh.", ".hd........dh.", ".d..........d.",
   ], side: [
@@ -99,6 +105,8 @@ function clothes(p: Pix, look: Look, view: View, x: number, y: number, w: number
   }
   if (o === "tee" && front) p.box(mid - 1, y, 4, 1, dark(look.skin, 0.15));
   if (o === "waistcoat" && front) p.box(mid - 1, y, 4, 2, white).box(mid, y + 2, 2, 2, white).box(mid, y + 5, 1, 1, "#ffe9a0").box(mid, y + 7, 1, 1, "#ffe9a0");
+  if (o === "suit" && front) p.box(mid - 1, y, 4, 2, "#fdf3dc").box(mid, y + 2, 2, 2, "#fdf3dc").box(mid - 2, y, 1, 3, l).box(mid + 3, y, 1, 3, l).box(mid - 1, y + 2, 1, 2, l).box(mid + 2, y + 2, 1, 2, l).box(mid, y + 4, 1, h - 5, d).box(mid - 3, y + 3, 1, 2, "#ffd45c").box(mid + 1, y + 5, 1, 1, "#ffe9a0");
+  if (o === "suit" && !front) p.box(x + 1, y, w - 2, 1, l);
   if (o === "blazer" && front) p.box(mid - 1, y, 4, 4, white).box(mid, y, 2, 4, "#2c2747").box(mid - 2, y + 1, 1, 4, l).box(mid + 3, y + 1, 1, 4, d).box(mid, y + 5, 1, 1, "#ffe9a0");
 }
 const sleeve = (look: Look) => (look.outfit === "coat" ? "#e3dfd8" : look.outfit === "armor" ? "#98a1b8" : look.outfit === "overalls" || look.outfit === "waistcoat" ? "#f6efe0" : look.color);
@@ -111,6 +119,8 @@ function extras(p: Pix, look: Look, view: View, y: number, open: boolean) {
     if (front) { lens(-5, -3); lens(1, 2); p.box(-1, y + 6, 2, 1, f); } else { lens(1, 2); p.box(-2, y + 6, 3, 1, f); }
   }
   if (e === "shades" && !back) { const f = "#17122b"; if (front) p.box(-6, y + 5, 12, 1, f).box(-5, y + 6, 4, 2, f).box(1, y + 6, 4, 2, f).box(-4, y + 6, 1, 1, "#7a74a8").box(2, y + 6, 1, 1, "#7a74a8"); else p.box(-2, y + 5, 7, 1, f).box(1, y + 6, 4, 2, f).box(2, y + 6, 1, 1, "#7a74a8"); }
+  // A gold clip on the side without the parting.
+  if (e === "clip") { const c = "#ffd45c"; if (side) p.box(-4, y + 3, 3, 1, c).box(-4, y + 4, 2, 1, "#d99a2c"); else p.box(back ? -6 : 4, y + 3, 2, 1, c).box(back ? -6 : 4, y + 4, 1, 1, "#d99a2c"); }
   if (e === "bow") { const c = "#e8506a", d = "#a8304c"; const x = side ? -4 : back ? -3 : 3; p.box(x - 2, y - 2, 2, 3, c).box(x + 1, y - 2, 2, 3, c).box(x, y - 1, 1, 2, d).box(x - 2, y, 2, 1, d).box(x + 1, y, 2, 1, d); }
   if (e === "headphones") { const c = "#3a3358", a = "#ff9a4d"; if (side) p.box(-2, y - 3, 3, 1, c).box(-2, y - 2, 2, 7, c).box(-3, y + 4, 4, 5, a).box(-3, y + 8, 4, 1, dark(a)); else p.box(-5, y - 3, 10, 1, c).box(-7, y - 2, 2, 6, c).box(5, y - 2, 2, 6, c).box(-8, y + 4, 3, 5, a).box(5, y + 4, 3, 5, a).box(-8, y + 8, 3, 1, dark(a)).box(5, y + 8, 3, 1, dark(a)); }
   if (e === "cap") { const c = look.color === "#d8503f" ? "#4a74c9" : "#d8503f", d = dark(c); p.box(-6, y - 2, 12, 5, c).box(-5, y - 3, 10, 1, c).box(-4, y - 2, 4, 1, light(c)).box(-6, y + 2, 12, 1, d); if (front) p.box(-7, y + 3, 14, 2, d).box(-6, y + 3, 12, 1, light(c, 0.1)).box(-1, y - 1, 2, 2, "#fff3d8"); if (side) p.box(3, y + 3, 7, 1, d).box(3, y + 2, 7, 1, c); if (back) p.box(-2, y + 1, 4, 2, dark(look.hairColor)); }

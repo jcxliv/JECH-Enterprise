@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { post, type OpenState } from "../api.ts";
 import type { Overview, Version } from "../../../server/project/types.ts";
+import { at, go as goTo } from "../place.ts";
 import { BriefLine } from "../team/Brief.tsx";
 import { useAction } from "../ui/useAction.tsx";
 import { Changes } from "./Changes.tsx";
@@ -18,10 +19,10 @@ type Place = { view: View; change?: number | "waiting"; file?: string; version?:
 // Kept while the owner looks at another tab of the floor.
 let lastPlace: (Place & { floor: number }) | null = null;
 /** Open the Project tab at an exact place, from anywhere on the floor. */
-export function visit(floor: number, place: Place): void { lastPlace = { ...place, floor }; location.hash = "project"; }
+export function visit(floor: number, place: Place): void { lastPlace = { ...place, floor }; goTo(at(floor).project); }
 
 export function ProjectRoom({ s }: { s: OpenState }) {
-  const { data, error, load } = useFresh<Overview>("project/overview", s);
+  const { data, error, load } = useFresh<Overview>("project/overview", s.floor.id, s);
   const [chosen, setChosen] = useState<Place | null>(lastPlace?.floor === s.floor.id ? lastPlace : null);
   const go: Go = (view, to = {}) => { const place = { view, ...to }; lastPlace = { ...place, floor: s.floor.id }; setChosen(place); };
   if (!data) return <main className="room pr-room">{error ? <p className="error" role="alert">{error}</p> : <p className="empty">Opening the project…</p>}</main>;
@@ -37,7 +38,7 @@ export function ProjectRoom({ s }: { s: OpenState }) {
           <p className="pr-soft">{count(data.files, "file")}, {merged ? `${count(merged, "change")} from your team` : "no changes from your team yet"}</p>
           <BriefLine s={s} />
         </div>
-        <Folder path={data.folder} explorer={data.explorer} />
+        <Folder floor={s.floor.id} path={data.folder} explorer={data.explorer} />
         <nav className="pr-tabs" aria-label="Project views">{(Object.keys(views) as View[]).map((v) => (
           <button key={v} aria-current={place.view === v ? "true" : undefined} onClick={() => go(v)}>{views[v]}{v === "changes" && data.waiting?.stage === "ready" && <span className="pr-dot">1 waiting</span>}</button>
         ))}</nav>
@@ -50,7 +51,7 @@ export function ProjectRoom({ s }: { s: OpenState }) {
   );
 }
 
-function Folder({ path, explorer }: { path: string; explorer: boolean }) {
+function Folder({ floor, path, explorer }: { floor: number; path: string; explorer: boolean }) {
   const [copied, setCopied] = useState(false);
   const { busy, run, problem } = useAction();
   const copy = () => run(async () => { await navigator.clipboard.writeText(path); setCopied(true); setTimeout(() => setCopied(false), 2000); });
@@ -60,7 +61,7 @@ function Folder({ path, explorer }: { path: string; explorer: boolean }) {
       <code aria-labelledby="pr-folder">{path}</code>
       <div className="buttons">
         <button disabled={busy} onClick={copy}>{copied ? "Copied" : "Copy"}</button>
-        {explorer && <button disabled={busy} onClick={() => run(() => post("project/open"))}>Open in Windows Explorer</button>}
+        {explorer && <button disabled={busy} onClick={() => run(() => post("project/open", {}, floor))}>Open in Windows Explorer</button>}
       </div>
       <span className="pr-hidden" role="status">{copied ? "Folder path copied" : ""}</span>
       {problem}

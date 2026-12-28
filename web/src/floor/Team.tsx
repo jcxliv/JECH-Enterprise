@@ -1,21 +1,20 @@
-import type { AgentState, TaskRow } from "../api.ts";
+import type { TaskRow } from "../api.ts";
+import { Icon } from "../game/Art.tsx";
 import { Portrait } from "../game/Portrait.tsx";
 import { XpBar } from "../game/XpBar.tsx";
-import type { Someone } from "../team/who.ts";
-
-const doing: Record<AgentState["activity"], string> = { idle: "Free", thinking: "Thinking", reading: "Reading", writing: "Writing", running: "Running", meeting: "In a meeting", reviewing: "Reviewing", waiting: "Waiting" };
-export const nowDoing = (a: AgentState, task?: TaskRow) => `${doing[a.activity]}${a.detail ? `: ${a.detail}` : task ? `: ${task.title}` : ""}`;
+import { jobLine, type Someone } from "../team/who.ts";
+import { isScout, nowDoing, waitsForTurn } from "./doing.ts";
 
 /** Hired people get a smaller card, so the core team stays easy to find. */
 export function Agent({ p, on, pick, task }: { p: Someone; on: boolean; pick: () => void; task?: TaskRow }) {
-  const a = p.now!;
+  const a = p.now!, turn = waitsForTurn(a);
   return (
-    <li className={p.staff ? "hired" : ""}><button className={`agent ${a.activity}`} aria-pressed={on} onClick={pick} title="Show only this agent in the log">
+    <li className={p.staff ? "hired" : ""}><button className={`agent ${turn ? "turn" : a.activity}`} aria-pressed={on} onClick={pick} title="Show only this person in the log">
       <Portrait name={a.name} />
-      <span className="name"><strong>{a.name}</strong><span className="lv">Lv {p.level}</span></span>
-      <span className="role">{p.staff?.kind === "contract" ? `Contractor, ${p.title}` : p.title}</span>
+      <span className="name"><strong>{a.name}</strong>{!isScout(a) && <span className="lv">Lv {p.level}</span>}</span>
+      <span className="role">{jobLine(p)}</span>
       <XpBar level={p} label={`${a.name}'s XP`} />
-      <span className="now">{nowDoing(a, task)}</span>
+      <span className="now">{turn && <Icon kind="turn" color="#c6bbdf" zoom={1.5} />}{nowDoing(a, task)}</span>
     </button></li>
   );
 }

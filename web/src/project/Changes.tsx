@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Change, Overview } from "../../../server/project/types.ts";
 import { post, type OpenState } from "../api.ts";
+import { at } from "../place.ts";
 import { useAction } from "../ui/useAction.tsx";
 import { FileCompare } from "./Compare.tsx";
 import { Inline } from "./Markdown.tsx";
@@ -18,7 +19,7 @@ export function Changes({ s, data, open, go, reload }: { s: OpenState; data: Ove
     <section className="pr-panel pr-none">
       <h2>Nothing has changed yet</h2>
       <p>When your team finishes a goal and you approve it, it appears here with what changed, before and after. You can also undo it from here.</p>
-      <div className="buttons"><a className="pr-button" href="#floor">Give the team a goal</a><button onClick={() => go("files")}>See what is in the project</button></div>
+      <div className="buttons"><a className="pr-button" href={at(s.floor.id).home}>Give the team a goal</a><button onClick={() => go("files")}>See what is in the project</button></div>
     </section>
   );
   return (
@@ -66,16 +67,16 @@ function Entry({ c, s, open, go, reload }: { c: Change; s: OpenState; open: bool
         <div className="buttons">
           {files.length > 0 && <button aria-expanded={open} onClick={toggle}>{open ? "Hide before and after" : "See before and after"}</button>}
           {waiting && <button onClick={() => go("try", { version: "work" })}>Try it</button>}
-          {waiting && c.stage === "ready" && <a className="pr-button main" href="#floor">Approve it on the Floor tab</a>}
-          {!waiting && !c.missing && !c.undone && <Undo c={c} main={s.floor.main_branch} done={reload} />}
+          {waiting && c.stage === "ready" && <a className="pr-button main" href={at(s.floor.id).home}>Approve it on the Floor tab</a>}
+          {!waiting && !c.missing && !c.undone && <Undo floor={s.floor.id} c={c} main={s.floor.main_branch} done={reload} />}
         </div>
-        {open && files.length > 0 && <div className="pr-compare">{files.map((f, i) => <FileCompare key={f.path} f={f} change={c} start={i < 4} openFile={!waiting && !c.undone && f.change !== "removed" ? () => go("files", { file: f.path }) : undefined} />)}</div>}
+        {open && files.length > 0 && <div className="pr-compare">{files.map((f, i) => <FileCompare key={f.path} floor={s.floor.id} f={f} change={c} start={i < 4} openFile={!waiting && !c.undone && f.change !== "removed" ? () => go("files", { file: f.path }) : undefined} />)}</div>}
       </article>
     </li>
   );
 }
 
-function Undo({ c, main, done }: { c: Change; main: string; done: () => Promise<void> }) {
+function Undo({ floor, c, main, done }: { floor: number; c: Change; main: string; done: () => Promise<void> }) {
   const [sure, setSure] = useState(false);
   const { busy, run, problem } = useAction();
   const keep = useRef<HTMLButtonElement>(null), ask = useRef<HTMLButtonElement>(null), asked = useRef(false);
@@ -86,7 +87,7 @@ function Undo({ c, main, done }: { c: Change; main: string; done: () => Promise<
     <div className="pr-sure" role="group" aria-label="Undo this change">
       <p>{c.goals.length > 1 ? `Take all ${c.goals.length} of these goals back out of ${main}? They were merged together.` : `Take this back out of ${main}?`} Your tests run first, and nothing changes if they fail.</p>
       <div className="buttons">
-        <button className="danger" disabled={busy} onClick={() => run(async () => { await post(`goals/${c.goals[0]!.id}/undo`); await done(); document.getElementById(`pr-change-${c.id}`)?.focus(); })}>{busy ? "Testing and undoing…" : "Undo it"}</button>
+        <button className="danger" disabled={busy} onClick={() => run(async () => { await post(`goals/${c.goals[0]!.id}/undo`, {}, floor); await done(); document.getElementById(`pr-change-${c.id}`)?.focus(); })}>{busy ? "Testing and undoing…" : "Undo it"}</button>
         <button ref={keep} disabled={busy} onClick={() => setSure(false)}>Keep it</button>
       </div>
       {problem}

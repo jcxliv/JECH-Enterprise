@@ -5,7 +5,7 @@
 .spot:focus-visible { outline-offset: 0; }
 .who { display: none; position: absolute; left: 50%; bottom: calc(100% + 26px); transform: translateX(-50%); width: max-content; max-width: 220px; padding: 7px 11px; text-align: left; font-weight: 400; font-size: 13px; line-height: 1.4; color: #35213a; background: #fbeecb; box-shadow: 0 -3px 0 var(--edge), 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 -3px 0 #d8bd85; pointer-events: none; z-index: 3; }
 .spot[data-low=true] .who { bottom: auto; top: calc(100% + 16px); } .spot[data-side=left] .who { left: 0; transform: none; } .spot[data-side=right] .who { left: auto; right: 0; transform: none; }
-.who strong { font: 400 20px/1.2 var(--pixel); } .who > * { display: block; } .who .doing { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; color: #1d6b45; font-weight: 600; } .who .doing.idle { color: #6b5470; } .who .doing.waiting { color: #a13a08; }
+.who strong { font: 400 20px/1.2 var(--pixel); } .who > * { display: block; } .who .doing { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; color: #1d6b45; font-weight: 600; } .who .doing.idle, .who .doing.turn { color: #6b5470; } .who .doing.waiting { color: #a13a08; }
 .spot:hover, .spot:focus-visible { z-index: 4; } .spot:hover .who, .spot:focus-visible .who, .spot[aria-pressed=true] .who { display: block; }
 .scene:has(.spot:hover) .spot[aria-pressed=true]:not(:hover) .who { display: none; }
 
@@ -21,7 +21,7 @@
 .agent .role { color: var(--soft); font-size: 13px; line-height: 1.35; } .agent .xp { height: 8px; }
 .agent .now { grid-column: 1 / -1; margin-top: 8px; padding: 3px 8px; font-size: 13px; color: var(--go); background: var(--night); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team .hired .agent { grid-template-columns: 36px minmax(0, 1fr); padding: 8px 10px; } .team .hired .portrait { width: 36px; height: 36px; grid-row: 1 / 3; align-self: start; } .team .hired .xp { display: none; } .team .hired .now { margin-top: 5px; }
-.agent.idle .now { color: var(--soft); } .agent.waiting .now { color: var(--lamp); } .agent[aria-pressed=true] { outline: 3px solid var(--lamp); outline-offset: 2px; }
+.agent .now .icon { display: inline-block; vertical-align: -1px; margin-right: 7px; } .agent.idle .now { color: var(--soft); } .agent.turn .now { color: #e0d6f2; } .agent.waiting .now { color: var(--lamp); } .agent[aria-pressed=true] { outline: 3px solid var(--lamp); outline-offset: 2px; }
 
 /* The quest board: paper notes pinned to cork. Paper turns the ink dark, and everything on it follows. */
 .quest, .card { --ink: #33203a; --soft: #66506d; --night: #fffaf0; --line: #b7955f; --stop: #a92c1a; --go: #1d6b45; --lamp: #ffcb5c; color: var(--ink); background: #fbeecb; }
@@ -48,10 +48,17 @@
 /* The main choice stands out but the other stays just as easy to reach. */
 .card .buttons button { padding-block: 9px; flex: 1 1 auto; }
 
+.found { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 14px; align-items: start; padding: 10px 12px; background: #fff8e2; box-shadow: inset 0 0 0 2px #dcc18b; } .found .portrait { width: 36px; height: 36px; margin: 2px; } .found { grid-template-columns: 40px minmax(0, 1fr); }
+.card.more { box-shadow: 0 -3px 0 var(--edge), 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 -4px 0 #d8bd85, inset 0 6px 0 #8060c4; }
+
+.turnnote { display: flex; gap: 14px; align-items: center; margin: 0 3px; padding: 10px 14px; background: #4b3a1c; color: #ffe9b8; border-left: 4px solid var(--lamp); } .turnnote b { color: #fff3dc; } .turnnote a { color: var(--lamp); white-space: nowrap; }
+.lookups { display: grid; gap: 8px; } .lookups ul { display: grid; gap: 8px; } .lookups details { padding: 10px 12px; background: var(--panel); } .lookups summary { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; cursor: pointer; list-style: none; } .lookups summary::-webkit-details-marker { display: none; }
+.lookups .portrait { width: 36px; height: 36px; } .lookups summary b { font-weight: 600; } .lookups small { display: block; } .lookups details > :not(summary) { margin: 10px 0 0 48px; max-width: 80ch; } .lookups .state { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--go); } .lookups .state.done { color: var(--lamp); text-decoration: underline; text-underline-offset: 3px; }
+
 .log h2 { justify-content: space-between; } .log h2 label { display: flex; gap: 6px; font: 400 13px/1.4 system-ui, "Segoe UI", sans-serif; text-shadow: none; color: var(--soft); }
 .log ol { max-height: 60vh; overflow: auto; } .log li { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 7px 0; border-top: 2px dotted var(--line); font-size: 13.5px; } .log time { color: var(--soft); font-size: 12px; padding-top: 2px; } .log i { font-style: normal; color: var(--soft); }
 .log li p { white-space: pre-wrap; max-height: 130px; overflow: auto; } .log .ev-problem p, .log .ev-tests-failed p, .log .ev-sent-back p { color: var(--stop); } .log .ev-finished i, .log .ev-merged i, .log .ev-tests-passed i { color: var(--go); }
 
 @media (max-width: 1250px) { .team { grid-template-columns: repeat(2, minmax(0, 1fr)); } .board { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .board .none { display: none; } }
-@media (max-width: 560px) { .team { gap: 4px; } .agent { grid-template-columns: 24px minmax(0, 1fr); padding: 8px; gap: 1px 10px; } .agent .portrait, .team .hired .portrait { width: 24px; height: 24px; } .team .hired .agent { grid-template-columns: 24px minmax(0, 1fr); padding: 8px; } .agent .name { gap: 4px; } .agent .name strong { white-space: nowrap; } .agent .role { font-size: 12px; } .board { grid-template-columns: minmax(0, 1fr); } .who { max-width: 190px; } }
+@media (max-width: 560px) { .lookups summary { grid-template-columns: 36px minmax(0, 1fr); } .lookups .state { grid-column: 2; } .lookups details > :not(summary) { margin-left: 0; } .team { gap: 4px; } .agent { grid-template-columns: 24px minmax(0, 1fr); padding: 8px; gap: 1px 10px; } .agent .portrait, .team .hired .portrait { width: 24px; height: 24px; } .team .hired .agent { grid-template-columns: 24px minmax(0, 1fr); padding: 8px; } .agent .name { gap: 4px; } .agent .name strong { white-space: nowrap; } .agent .role { font-size: 12px; } .board { grid-template-columns: minmax(0, 1fr); } .who { max-width: 190px; } }
 @media (prefers-reduced-motion: reduce) { .xp i { transition: none; } }

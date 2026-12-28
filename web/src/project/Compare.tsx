@@ -6,7 +6,7 @@ import { useWide } from "./data.ts";
 import { changeWord, count, kindOf } from "./words.ts";
 
 /** One changed file, before and after. It loads when opened. */
-export function FileCompare({ f, change, start, openFile }: { f: FileChange; change: Change; start: boolean; openFile?: () => void }) {
+export function FileCompare({ floor, f, change, start, openFile }: { floor: number; f: FileChange; change: Change; start: boolean; openFile?: () => void }) {
   const [open, setOpen] = useState(start);
   const [data, setData] = useState<Comparison | null>(null);
   const [error, setError] = useState("");
@@ -14,7 +14,7 @@ export function FileCompare({ f, change, start, openFile }: { f: FileChange; cha
   useEffect(() => {
     if (!open) return;
     let here = true;
-    get<Comparison>(`project/change?${new URLSearchParams({ id: String(change.id), file: f.path })}`).then((d) => { if (here) { setData(d); setError(""); } }, (e: Error) => { if (here) setError(e.message); });
+    get<Comparison>(`project/change?${new URLSearchParams({ id: String(change.id), file: f.path })}`, floor).then((d) => { if (here) { setData(d); setError(""); } }, (e: Error) => { if (here) setError(e.message); });
     return () => { here = false; };
   }, [open, change.id, change.commit, f.path]);
   return (

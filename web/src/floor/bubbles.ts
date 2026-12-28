@@ -5,7 +5,7 @@ import { INK, Pix } from "./pix.ts";
 // Speech bubbles and name tags. They sit above the lighting so they always read.
 
 type Icon = { color: string; frames: string[][] };
-const icons: Record<Exclude<Activity, "idle"> | "done" | "star" | "asleep" | "hello", Icon> = {
+const icons: Record<Exclude<Activity, "idle"> | "done" | "star" | "asleep" | "hello" | "turn" | "idea", Icon> = {
   thinking: { color: "#7a739a", frames: [["", "", "", "##.......", "##......."], ["", "", "", "##.##....", "##.##...."], ["", "", "", "##.##.##.", "##.##.##."]] },
   reading: { color: "#2f7fb8", frames: [["", "####.####", "#...#...#", "#.#.#.#.#", "#...#...#", "#.#.#.#.#", "####.####", "....#...."]] },
   writing: { color: "#2a8f63", frames: [["......##.", ".....####", "....###.#", "...###.#.", "..###.#..", ".###.#...", ".##.#....", "###......"]] },
@@ -16,6 +16,10 @@ const icons: Record<Exclude<Activity, "idle"> | "done" | "star" | "asleep" | "he
   done: { color: "#2a9f5e", frames: [["", ".......##", "......##.", "##...##..", ".##.##...", "..###....", "...#.....", ""]] },
   star: { color: "#e89a1e", frames: [["....#....", "....#....", "...###...", "#########", ".#######.", "..#####..", ".###.###.", ".#.....#."]] },
   hello: { color: "#2a8f63", frames: [["", "#..#...#.", "#..#.....", "####...#.", "#..#...#.", "#..#...#.", "", ""]] },
+  /** An hourglass: they have work, and wait for a free place. */
+  turn: { color: "#7a739a", frames: [["#######", ".#...#.", "..#.#..", "...#...", "..#.#..", ".#.#.#.", "#######"].map((r) => ` ${r}`), ["#######", ".##.##.", "..###..", "...#...", "..#.#..", ".#...#.", "#######"].map((r) => ` ${r}`)] },
+  /** A light bulb: a suggestion for the owner. */
+  idea: { color: "#c9820f", frames: [["...###...", "..#...#..", ".#..#..#.", ".#..#..#.", "..#.#.#..", "...###...", "...###...", "....#...."]] },
   asleep: { color: "#7a739a", frames: [["", "#####....", "...#.....", "..#..###.", ".#.....#.", "#####.#..", ".....###.", ""], ["", "", "#####....", "...#.....", "..#......", ".#.......", "#####....", ""]] },
 };
 export type BubbleKind = keyof typeof icons;
