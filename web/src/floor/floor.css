@@ -59,7 +59,7 @@
 
 .log h2 { justify-content: space-between; } .log h2 label { display: flex; gap: 6px; font: 400 13px/1.4 system-ui, "Segoe UI", sans-serif; text-shadow: none; color: var(--soft); }
 .log ol { max-height: 60vh; overflow: auto; } .log li { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 7px 0; border-top: 2px dotted var(--line); font-size: 13.5px; } .log time { color: var(--soft); font-size: 12px; padding-top: 2px; } .log i { font-style: normal; color: var(--soft); }
-.log li p { white-space: pre-wrap; max-height: 130px; overflow: auto; } .log .ev-problem p, .log .ev-tests-failed p, .log .ev-sources-missing p, .log .ev-sent-back p { color: var(--stop); } .log .ev-finished i, .log .ev-merged i, .log .ev-published i, .log .ev-tests-passed i, .log .ev-sources-listed i { color: var(--go); }
+.log li p { white-space: pre-wrap; max-height: 130px; overflow: auto; } .log .ev-problem p, .log .ev-tests-failed p, .log .ev-sources-missing p, .log .ev-sent-back p { color: var(--stop); } .log .ev-finished i, .log .ev-merged i, .log .ev-complete i, .log .ev-published i, .log .ev-tests-passed i, .log .ev-sources-listed i { color: var(--go); }
 
 @media (max-width: 1000px) { .building > .fl-note { grid-row: 2; } .building:has(> .fl-note) aside > section:first-child { grid-row: 3; } .building:has(> .fl-note) .stage { grid-row: 4; } }
 @media (max-width: 1250px) { .team { grid-template-columns: repeat(2, minmax(0, 1fr)); } .board { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .board .none { display: none; } }
