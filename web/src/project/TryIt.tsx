@@ -6,7 +6,7 @@ import { useFresh } from "./data.ts";
 import type { Go } from "./ProjectRoom.tsx";
 
 export function TryIt({ s, want, go }: { s: OpenState; want: Version; go: Go }) {
-  const { data, error, load, set } = useFresh<Info>("project/preview", s);
+  const { data, error, load, set } = useFresh<Info>("project/preview", s.floor.id, s);
   const { busy, run, problem } = useAction();
   const current = data?.versions.find((v) => v.id === want) ?? data?.versions[0], p = current?.preview ?? null;
   // Previews change on their own, so keep an eye on one that is running.
@@ -16,7 +16,7 @@ export function TryIt({ s, want, go }: { s: OpenState; want: Version; go: Go }) 
     return () => clearTimeout(t);
   }, [data, load]);
   if (!data || !current) return error ? <p className="error" role="alert">{error}</p> : <p className="empty">Looking at the project…</p>;
-  const send = (what: "start" | "stop") => run(async () => set((await post(`project/preview/${what}`, { version: current.id })) as Info));
+  const send = (what: "start" | "stop") => run(async () => set((await post(`project/preview/${what}`, { version: current.id }, s.floor.id)) as Info));
   const start = (label: string) => <button className="main" disabled={busy} onClick={() => send("start")}>{busy ? "Starting…" : label}</button>;
   const unapproved = current.id === "work";
   return (
@@ -41,7 +41,7 @@ export function TryIt({ s, want, go }: { s: OpenState; want: Version; go: Go }) 
           {p.output && p.state !== "starting" && <Output text={p.output} />}
           <div className="buttons">{p.state === "starting" ? <button disabled={busy} onClick={() => send("stop")}>Cancel</button> : <>{start(p.state === "finished" ? "Run it again" : "Try again")}<button disabled={busy} onClick={() => send("stop")}>Close</button></>}</div></section>
       )}
-      <HowToRun info={data} open={!current.viewable} reload={load} />
+      <HowToRun floor={s.floor.id} info={data} open={!current.viewable} reload={load} />
     </div>
   );
 }
@@ -70,11 +70,11 @@ function Output({ text }: { text: string }) {
   return <pre ref={ref} tabIndex={0} aria-label="What the project printed">{text}</pre>;
 }
 
-function HowToRun({ info, open, reload }: { info: Info; open: boolean; reload: () => Promise<void> }) {
+function HowToRun({ floor, info, open, reload }: { floor: number; info: Info; open: boolean; reload: () => Promise<void> }) {
   const [text, setText] = useState(info.startCommand);
   const [saved, setSaved] = useState(false);
   const { busy, run, problem } = useAction();
-  const save = (e: FormEvent) => { e.preventDefault(); void run(async () => { await post("floor/settings", { startCommand: text }); setSaved(true); await reload(); }); };
+  const save = (e: FormEvent) => { e.preventDefault(); void run(async () => { await post("floor/settings", { startCommand: text }, floor); setSaved(true); await reload(); }); };
   return (
     <details className="pr-panel pr-how" open={open || undefined}>
       <summary>How do you run this project?</summary>

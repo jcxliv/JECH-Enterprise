@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { colors, defaultLook, extras, hairColors, hairs, outfits, setLook, skins, useLook, type Choice, type Look } from "./looks.ts";
 import { Portrait } from "./Portrait.tsx";
+import { at, go } from "../place.ts";
 
 let wanted: string | null = null;
 /** Open the wardrobe for one person, from anywhere. */
-export function dress(name: string): void { wanted = name; location.hash = "trophies"; }
+export function dress(floor: number, name: string): void { wanted = name; go(at(floor).trophies); }
 
 export function Wardrobe({ agents }: { agents: { name: string; level: number }[] }) {
   const [chosen, setName] = useState(wanted ?? agents[0]!.name), box = useRef<HTMLElement>(null);
@@ -26,7 +27,7 @@ export function Wardrobe({ agents }: { agents: { name: string; level: number }[]
   return (
     <section className="frame wardrobe" aria-labelledby="wardrobe" ref={box}>
       <h2 id="wardrobe">Wardrobe</h2>
-      <p>How the team looks on the floor. Just for fun, and saved in this browser.</p>
+      <p>How the team looks on this floor. Just for fun, and saved in this browser.</p>
       <div className="who-tabs">{agents.map((a) => <button key={a.name} aria-pressed={a.name === name} onClick={() => setName(a.name)}><Portrait name={a.name} />{a.name}</button>)}</div>
       <div className="fitting">
         <div className="mirror"><Portrait name={name} full /><button className="quiet" onClick={() => setLook(name, null)} disabled={look === defaultLook(name)}>Back to usual look</button></div>

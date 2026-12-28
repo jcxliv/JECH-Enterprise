@@ -128,3 +128,13 @@ test("trophies follow the merged history", () => {
 test("every floor reward has its own level", () => {
   assert.deepEqual(rewards.map((r) => r.level), rewards.map((_, i) => i + 2));
 });
+
+test("sums are reused until something that counts changes", (t) => {
+  const store = new Store(":memory:"), floor = store.addFloor({ name: "f", repo: "/r", main_branch: "main", test_command: "x", setup_command: "", model: "haiku" }).id;
+  t.after(() => store.close());
+  const first = progress(store, floor);
+  store.log(floor, "Robin", "said", "hello");
+  assert.equal(progress(store, floor), first, "a log line changes nothing");
+  store.addGoal(floor, "x");
+  assert.notEqual(progress(store, floor), first);
+});

@@ -21,7 +21,7 @@ export function GameRoom({ s }: { s: OpenState }) {
           <p className="rule">XP comes only from tasks that were tested, reviewed and merged into {main}: {plural(merged.tasks, "task")} in {plural(merged.goals, "goal")} so far. Undoing a goal takes its XP back.</p>
         </div>
         <ul className="staff">{agents.map((a) => <li key={a.name}><Portrait name={a.name} /><div><strong>{a.name}</strong> <span className="lv">Lv {a.level}</span><XpBar level={a} label={`${a.name}'s XP`} /><small>{a.title}. {record[a.role](a.count)}.</small></div></li>)}</ul>
-        {hired.length > 0 && <p className="rule">Hired specialists earn XP too. See their levels on the <a href={link.team}>Team page</a>.</p>}
+        {hired.length > 0 && <p className="rule">Hired specialists earn XP too. See their levels on the <a href={link(s).team}>Team page</a>.</p>}
       </section>
 
       <section className="frame" aria-labelledby="levels">

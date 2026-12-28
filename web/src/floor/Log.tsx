@@ -5,7 +5,7 @@ import { levels } from "../team/Advice.tsx";
 
 const quiet = new Set(["thinking", "reading"]);
 /** Advice is logged with its importance in brackets. Say it the way the page does everywhere else. */
-const words = (e: EventRow) => (e.type === "advised" ? e.text.replace(/^- \[(high|medium|low)\] /gm, (_, l: Finding["level"]) => `- ${levels[l]}: `) : e.text);
+const words = (e: EventRow) => (e.type === "advised" || e.type === "found" ? e.text.replace(/^- \[(high|medium|low)\] /gm, (_, l: Finding["level"]) => `- ${levels[l]}: `) : e.text);
 export function Log({ events, who, clear }: { events: EventRow[]; who: string | null; clear: () => void }) {
   const [all, setAll] = useState(false);
   const list = events.filter((e) => (!who || e.actor === who) && (all || who || !quiet.has(e.type))).slice(-120).reverse();

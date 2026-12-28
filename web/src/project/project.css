@@ -6,7 +6,8 @@
 .pr-link, .pr-room .pr-doc a { display: inline; padding: 0; font-size: inherit; text-align: left; color: var(--lamp); background: none; box-shadow: none; text-decoration: underline; text-underline-offset: 3px; } .pr-link:hover:not(:disabled) { background: none; color: var(--ink); }
 .pr-none { display: grid; gap: 12px; justify-items: start; padding: 24px; } .pr-none p { max-width: 65ch; } .pr-none h2 { font-size: 19px; } .pr-none pre { width: 100%; }
 .pr-notice { background: #4a3b16; color: #ffe3a6; padding: 8px 12px; border-radius: 4px; font-size: 14px; } .pr-notice .pr-link { color: inherit; }
-.pr-notice.is-quiet { background: var(--panel); color: var(--ink); } .pr-notice.is-quiet .pr-link { color: var(--lamp); } .pr-room .error::first-letter { text-transform: uppercase; }
+.pr-notice.is-quiet { background: var(--panel); color: var(--ink); } .pr-notice.is-quiet .pr-link { color: var(--lamp); }
+.pr-room .error::first-letter { text-transform: uppercase; }
 .pr-note { padding: 10px 12px; color: var(--soft); }
 
 .pr-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; background: var(--wall); border-radius: 6px; padding: 18px 18px 0; }

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { post, type Advice, type OpenState, type StaffView } from "../api.ts";
 import type { Runs } from "../../../server/core/types.ts";
-import { nowDoing } from "../floor/Team.tsx";
+import { isScout, nowDoing } from "../floor/doing.ts";
 import { Portrait } from "../game/Portrait.tsx";
 import { dress } from "../game/Wardrobe.tsx";
 import { XpBar } from "../game/XpBar.tsx";
@@ -9,59 +9,61 @@ import { ago, names } from "../project/words.ts";
 import { useAction } from "../ui/useAction.tsx";
 import { Findings } from "./Advice.tsx";
 import { Full, When } from "./Hire.tsx";
-import { accessWords, coreTeam, go, hiredOne, isFull, link, record, triggerWords, worksHere, type Someone } from "./who.ts";
+import { go } from "../place.ts";
+import { accessWords, coreTeam, crewOf, hiredOne, isFull, link, record, triggerWords, worksHere, type Someone } from "./who.ts";
 
-const coreJobs: Record<string, string> = {
-  manager: "Plans every goal, answers the builders' questions, and decides who gets which task. Morgan can read the project but not change it.",
-  builder: "Takes any task that is not given to a specialist. Works in a separate folder, and every change is tested and reviewed.",
-  reviewer: "Checks every change after its tests pass, and sends it back if something is wrong. Quinn can read the project but not change it.",
+const coreJobs: Record<string, (name: string) => string> = {
+  manager: (name) => `Plans every goal, answers the builders' questions, and decides who gets which task. ${name} can read the project but not change it.`,
+  builder: () => "Takes any task that is not given to a specialist. Works in a separate folder, and every change is tested and reviewed.",
+  reviewer: (name) => `Checks every change after its tests pass, and sends it back if something is wrong. ${name} can read the project but not change it.`,
 };
 
 export function PersonPage({ s, name, say }: { s: OpenState; name: string; say: (text: string) => void }) {
   const core = coreTeam(s).find((p) => p.name === name), e = s.staff.find((x) => x.name === name);
-  if (core) return <Page p={core} s={s}><section className="frame"><h2>What {name} does</h2><p>{coreJobs[core.role]}</p><p className="tm-soft">{name} is part of the core team that every floor has, so this job cannot be changed.</p></section></Page>;
-  if (!e) return <section className="frame tm-top"><a className="tm-back" href={link.team}>Back to the team</a><h2 tabIndex={-1}>{name} does not work here</h2><p>They may have left. Their past work is still in the history, under their name.</p></section>;
+  if (core) return <Page p={core} s={s}><section className="frame"><h2>What {name} does</h2><p>{coreJobs[core.role]!(name)}</p><p className="tm-soft">{name} is part of the core team that every floor has, so this job cannot be changed.</p></section></Page>;
+  if (!e) return <section className="frame tm-top"><a className="tm-back" href={link(s).team}>Back to the team</a><h2 tabIndex={-1}>{name} does not work here</h2><p>They may have left. Their past work is still in the history, under their name.</p></section>;
   return e.kind === "contract" ? <Contractor s={s} e={e} say={say} /> : <Employee s={s} e={e} say={say} />;
 }
 
 function Page({ p, s, side, children }: { p: Someone; s: OpenState; side?: ReactNode; children: ReactNode }) {
   const e = p.staff, task = s.tasks.find((t) => t.id === p.now?.taskId);
-  const kind = !e ? "Core team" : e.kind === "full" ? "Full-time" : "Contractor";
+  const kind = !e ? "Core team" : e.kind === "full" ? "Full-time" : isScout(e) ? "Investigator" : "Contractor";
   return (
     <div className="tm-person">
       <section className="frame tm-id" aria-label={p.name}>
-        <a className="tm-back" href={link.team}>Back to the team</a>
+        <a className="tm-back" href={link(s).team}>Back to the team</a>
         <Portrait name={p.name} full />
         <h2 tabIndex={-1}>{p.name}</h2>
         <p>{p.title}</p>
         <span className="tm-signs"><i>{kind}</i>{e && <i className={`is-${e.access}`}>{accessWords[e.access].name}: {accessWords[e.access].short.toLowerCase()}</i>}</span>
-        <div className="tm-level"><span className="lv">Lv {p.level}</span><XpBar level={p} label={`${p.name}'s XP`} /><small>{record[p.role](p.count)}</small></div>
+        {!(e && isScout(e)) && <div className="tm-level"><span className="lv">Lv {p.level}</span><XpBar level={p} label={`${p.name}'s XP`} /><small>{record[p.role](p.count)}</small></div>}
         <p className={`tm-now ${p.now?.activity ?? "away"}`}>{status(s, p, task?.title)}</p>
-        {p.now && <button className="quiet" onClick={() => dress(p.name)}>Change how {p.name} looks</button>}
+        {p.now && <button className="quiet" onClick={() => dress(s.floor.id, p.name)}>Change how {p.name} looks</button>}
         {side}
       </section>
       <div className="tm-main">{children}</div>
     </div>
   );
 }
+const isOpen = (s: OpenState, floor: number) => s.building.some((f) => f.id === floor);
 /** What someone is doing, also when they are not on the floor. */
 export function status(s: OpenState, p: Someone, task?: string): string {
   const e = p.staff;
-  if (p.now) return p.now.activity === "idle" && !p.now.detail ? "Free. Uses none of your Claude plan now" : nowDoing(p.now) + (task && !p.now.detail ? `: ${task}` : "");
+  if (p.now) return p.now.activity === "idle" && !p.now.detail ? "Free. Uses none of your Claude plan now" : nowDoing(p.now, task ? { title: task } : undefined);
   if (e?.status === "resting") return "Resting. Gets no work";
   if (e?.status === "left") return `Left ${ago(e.left_at ?? e.created_at)}`;
-  const others = e ? s.floors.filter((f) => e.floors.includes(f.id)).map((f) => f.name) : [];
+  const others = e ? s.floors.filter((f) => e.floors.includes(f.id)).map((f) => (isOpen(s, f.id) ? f.name : `${f.name}, which is closed`)) : [];
   return others.length ? `Works on ${names(others)}` : "Not on any floor";
 }
 
 function Employee({ s, e, say }: { s: OpenState; e: StaffView; say: (text: string) => void }) {
   const here = worksHere(s, e), resting = e.status === "resting";
   return (
-    <Page p={hiredOne(s, e)} s={s} side={<Staying e={e} say={say} />}>
+    <Page p={hiredOne(s, e)} s={s} side={<Staying s={s} e={e} say={say} />}>
       <NextStep s={s} e={e} />
       {e.access === "adviser" && here && !resting && <Ask s={s} e={e} />}
-      {e.access === "adviser" && <section className="frame"><h2>When {e.name} is called</h2><Runs e={e} /></section>}
-      <Job key={`${e.title}${e.brief}`} e={e} />
+      {e.access === "adviser" && <section className="frame"><h2>When {e.name} is called</h2><Runs s={s} e={e} /></section>}
+      <Job key={`${e.title}${e.brief}`} s={s} e={e} />
       <Notes key={s.floor.id} s={s} e={e} />
       <Floors s={s} e={e} />
     </Page>
@@ -75,12 +77,12 @@ function NextStep({ s, e }: { s: OpenState; e: StaffView }) {
   return (
     <section className="frame tm-next">
       <h2>What happens next</h2>
-      <p>{e.access === "maker" ? `Nothing to set up. When you give the floor a goal, Morgan can give ${e.name} the tasks that fit. The plan shows who gets what before anything starts.`
+      <p>{e.access === "maker" ? `Nothing to set up. When you give the floor a goal, ${crewOf(s).manager} can give ${e.name} the tasks that fit. The plan shows who gets what before anything starts.`
         : e.runs === "milestone" ? `Nothing to set up. ${e.name} looks at the project after every finished goal, and you see the advice before you merge. You can also ask something now.`
         : e.runs === "finish" ? `Nothing to set up. ${e.name} looks over the project just before a mission ends. You can also ask for advice now.`
-        : `Nothing to set up. Morgan asks ${e.name} when a plan needs it. You can also ask something now.`}</p>
-      {e.preset === "alignment" && !s.floor.brief && <p><b>One thing helps a lot:</b> {e.name} compares the project with its brief, and there is none yet. <a href={link.brief}>Write the brief</a></p>}
-      <p><a href="#floor">See {e.name} on the floor</a>{!isFull(s) && <> or <a href={link.hire()}>hire someone else</a></>}</p>
+        : `Nothing to set up. ${crewOf(s).manager} asks ${e.name} when a plan needs it. You can also ask something now.`}</p>
+      {e.preset === "alignment" && !s.floor.brief && <p><b>One thing helps a lot:</b> {e.name} compares the project with its brief, and there is none yet. <a href={link(s).brief}>Write the brief</a></p>}
+      <p><a href={link(s).home}>See {e.name} on the floor</a>{!isFull(s) && <> or <a href={link(s).hire()}>hire someone else</a></>}</p>
     </section>
   );
 }
@@ -93,7 +95,7 @@ function Ask({ s, e }: { s: OpenState; e: StaffView }) {
   const [question, setQuestion] = useState("");
   const { busy, run, problem } = useAction();
   const answers = s.advice.filter((a) => a.employee_id === e.id), waiting = answers.some((a) => a.status === "running" && a.trigger === "owner");
-  const submit = async (ev: FormEvent) => { ev.preventDefault(); if (await run(() => post(`staff/${e.id}/ask`, { question }))) setQuestion(""); };
+  const submit = async (ev: FormEvent) => { ev.preventDefault(); if (await run(() => post(`staff/${e.id}/ask`, { question }, s.floor.id))) setQuestion(""); };
   return (
     <section className="frame tm-ask">
       <h2>Ask {e.name}</h2>
@@ -110,7 +112,7 @@ function Ask({ s, e }: { s: OpenState; e: StaffView }) {
 }
 function Answer({ a, s, e }: { a: Advice; s: OpenState; e: StaffView }) {
   const [all, setAll] = useState(false), task = s.tasks.find((t) => t.id === a.task_id)?.title;
-  const about = a.trigger === "owner" ? (a.question ? `You asked: ${a.question}` : "You asked for a general look") : a.trigger === "manager" ? `Morgan asked: ${a.question}` : a.trigger === "task" && task ? `While checking "${task}"` : triggerWords[a.trigger];
+  const about = a.trigger === "owner" ? (a.question ? `You asked: ${a.question}` : "You asked for a general look") : a.trigger === "manager" ? `${crewOf(s).manager} asked: ${a.question}` : a.trigger === "task" && task ? `While checking "${task}"` : triggerWords[a.trigger];
   const active = s.agents.find((x) => x.name === e.name)?.activity !== "idle";
   return (
     <li className={`is-${a.status}`}>
@@ -121,17 +123,17 @@ function Answer({ a, s, e }: { a: Advice; s: OpenState; e: StaffView }) {
   );
 }
 
-function Runs({ e }: { e: StaffView }) {
+function Runs({ s, e }: { s: OpenState; e: StaffView }) {
   const [runs, setRuns] = useState<Runs>(e.runs);
   const { run, problem } = useAction();
   useEffect(() => setRuns(e.runs), [e.runs]);
-  return <><When runs={runs} set={async (r) => { setRuns(r); if (!(await run(() => post(`staff/${e.id}`, { runs: r })))) setRuns(e.runs); }} />{problem}</>;
+  return <><When manager={crewOf(s).manager} runs={runs} set={async (r) => { setRuns(r); if (!(await run(() => post(`staff/${e.id}`, { runs: r }, s.floor.id)))) setRuns(e.runs); }} />{problem}</>;
 }
 
-function Job({ e }: { e: StaffView }) {
+function Job({ s, e }: { s: OpenState; e: StaffView }) {
   const [edit, setEdit] = useState(false), [title, setTitle] = useState(e.title), [brief, setBrief] = useState(e.brief);
   const { busy, run, problem } = useAction();
-  const submit = async (ev: FormEvent) => { ev.preventDefault(); if (await run(() => post(`staff/${e.id}`, { title, brief }))) setEdit(false); };
+  const submit = async (ev: FormEvent) => { ev.preventDefault(); if (await run(() => post(`staff/${e.id}`, { title, brief }, s.floor.id))) setEdit(false); };
   return (
     <section className="frame">
       <h2>Job description</h2>
@@ -150,7 +152,7 @@ function Job({ e }: { e: StaffView }) {
 function Notes({ s, e }: { s: OpenState; e: StaffView }) {
   const [text, setText] = useState<string | null>(null), [from, setFrom] = useState("");
   const { busy, run, problem } = useAction();
-  const save = async () => { if (await run(() => post(`staff/${e.id}/notes`, { text }))) setText(null); };
+  const save = async () => { if (await run(() => post(`staff/${e.id}/notes`, { text }, s.floor.id))) setText(null); };
   if (!worksHere(s, e) && !e.notes) return null;
   return (
     <section className="frame">
@@ -177,7 +179,7 @@ function Floors({ s, e }: { s: OpenState; e: StaffView }) {
       <p className="tm-soft">Each floor is one project. {e.name} can work on several, with separate notes for each.</p>
       <ul className="tm-floors">{s.floors.map((f) => {
         const on = e.floors.includes(f.id);
-        return <li key={f.id}><label><input type="checkbox" checked={on} disabled={e.working} onChange={() => run(() => post(`staff/${e.id}/floor`, { floorId: f.id, on: !on }))} /><span>{f.name}{f.id === s.floor.id && <small> (this floor)</small>}</span></label></li>;
+        return <li key={f.id}><label><input type="checkbox" checked={on} disabled={e.working} onChange={() => run(() => post(`staff/${e.id}/floor`, { floorId: f.id, on: !on }, s.floor.id))} /><span>{f.name}{f.id === s.floor.id ? <small> (this floor)</small> : !isOpen(s, f.id) && <small> (closed)</small>}</span></label></li>;
       })}</ul>
       {e.working && <p className="tm-soft">{e.name} is working right now. You can change this when they are done.</p>}
       {s.floors.length === 1 && <p className="tm-soft">Your other projects will show here once you open them.</p>}
@@ -186,11 +188,11 @@ function Floors({ s, e }: { s: OpenState; e: StaffView }) {
   );
 }
 
-function Staying({ e, say }: { e: StaffView; say: (text: string) => void }) {
+function Staying({ s, e, say }: { s: OpenState; e: StaffView; say: (text: string) => void }) {
   const [sure, setSure] = useState(false);
   const { busy, run, problem } = useAction();
   const resting = e.status === "resting";
-  const letGo = async () => { if (await run(() => post(`staff/${e.id}/leave`))) { say(`${e.name} has left the company. Past work stays in the history.`); go(link.team); } };
+  const letGo = async () => { if (await run(() => post(`staff/${e.id}/leave`, {}, s.floor.id))) { say(`${e.name} has left the company. Past work stays in the history.`); go(link(s).team); } };
   return (
     <div className="tm-stay">
       {sure ? <>
@@ -199,7 +201,7 @@ function Staying({ e, say }: { e: StaffView; say: (text: string) => void }) {
         <div className="buttons"><button className="danger" disabled={busy} onClick={letGo}>Let {e.name} go</button><button autoFocus onClick={() => setSure(false)}>Keep {e.name}</button></div>
       </> : <>
         <div className="buttons">
-          <button disabled={busy} onClick={() => run(() => post(`staff/${e.id}/rest`, { resting: !resting }))}>{resting ? `Bring ${e.name} back` : `Let ${e.name} rest`}</button>
+          <button disabled={busy} onClick={() => run(() => post(`staff/${e.id}/rest`, { resting: !resting }, s.floor.id))}>{resting ? `Bring ${e.name} back` : `Let ${e.name} rest`}</button>
           <button className="quiet" onClick={() => setSure(true)}>Let go</button>
         </div>
         <small>{resting ? `${e.name} is still employed, but gets no work and is not on the floor.` : "Resting means no work until you bring them back. They stay employed."}</small>
@@ -210,7 +212,8 @@ function Staying({ e, say }: { e: StaffView; say: (text: string) => void }) {
 }
 
 function Contractor({ s, e, say }: { s: OpenState; e: StaffView; say: (text: string) => void }) {
-  const gone = e.status === "left";
+  const gone = e.status === "left", { manager } = crewOf(s);
+  if (isScout(e)) return <Investigator s={s} e={e} say={say} />;
   return (
     <Page p={hiredOne(s, e)} s={s}>
       <section className="frame tm-next">
@@ -218,19 +221,38 @@ function Contractor({ s, e, say }: { s: OpenState; e: StaffView; say: (text: str
         <p>{gone ? `${e.name} left when the tasks were done. If you liked the work, you can offer a full-time job.` : `${e.name} works on the tasks in this goal and leaves when they are done. To have ${e.name} here for later goals too, offer a full-time job.`}</p>
         <Offer s={s} e={e} say={say} />
       </section>
-      <section className="frame"><h2>Why Morgan asked for {e.name}</h2><p>{e.why || "No reason was given."}</p></section>
+      <section className="frame"><h2>Why {manager} asked for {e.name}</h2><p>{e.why || "No reason was given."}</p></section>
       <section className="frame"><h2>Job description</h2><p className="tm-text">{e.brief}</p></section>
+    </Page>
+  );
+}
+/** Someone who came to answer one question. */
+function Investigator({ s, e, say }: { s: OpenState; e: StaffView; say: (text: string) => void }) {
+  const answer = s.advice.find((a) => a.employee_id === e.id), gone = e.status === "left";
+  return (
+    <Page p={hiredOne(s, e)} s={s}>
+      <section className="frame">
+        <h2>The question</h2>
+        <p className="tm-text">{answer?.question || e.why}</p>
+        <h2>The answer</h2>
+        {!answer || answer.status === "running" ? <p className="tm-hint" role="status">{gone ? "This answer is too old to show here. It is still in the log." : `${e.name} is reading the project now.`}</p> : <><p>{answer.summary}</p>{answer.findings.length > 0 && <Findings list={answer.findings} />}</>}
+      </section>
+      <section className="frame">
+        <h2>Investigators</h2>
+        <p className="tm-soft">They are sent to look into one question, so the person who asked can keep going. They can only read, and leave as soon as they have answered.{gone && " If you want this kind of advice more often, offer a full-time job as an adviser."}</p>
+        {gone && <Offer s={s} e={e} say={say} />}
+      </section>
     </Page>
   );
 }
 /** Someone employed on another floor can work on this one too. */
 export function JoinHere({ s, e }: { s: OpenState; e: StaffView }) {
   const { busy, run, problem } = useAction();
-  return <div className="tm-offerjob"><button disabled={busy} onClick={() => run(() => post(`staff/${e.id}/floor`, { floorId: s.floor.id, on: true }))}>Add to this floor</button>{problem}</div>;
+  return <div className="tm-offerjob"><button disabled={busy} onClick={() => run(() => post(`staff/${e.id}/floor`, { floorId: s.floor.id, on: true }, s.floor.id))}>Add to this floor</button>{problem}</div>;
 }
 /** A contractor can stay for good, during the contract or after it. */
 export function Offer({ s, e, say }: { s: OpenState; e: StaffView; say: (text: string) => void }) {
   const { busy, run, problem } = useAction(), full = isFull(s);
-  const offer = async () => { if (await run(() => post(`staff/${e.id}/keep`))) { say(`${e.name} now works here full-time.`); go(link.who(e.name)); } };
-  return <div className="tm-offerjob">{full ? <Full /> : <button className="main" disabled={busy} onClick={offer}>Offer a full-time job</button>}{problem}</div>;
+  const offer = async () => { if (await run(() => post(`staff/${e.id}/keep`, {}, s.floor.id))) { say(`${e.name} now works here full-time.`); go(link(s).who(e.name)); } };
+  return <div className="tm-offerjob">{full ? <Full s={s} /> : <button className="main" disabled={busy} onClick={offer}>Offer a full-time job</button>}{problem}</div>;
 }

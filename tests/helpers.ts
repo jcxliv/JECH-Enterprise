@@ -6,17 +6,19 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { AgentEngine, AgentEvent, AgentStart } from "../server/agents/engine.ts";
 import { Floor, type Caller, type FloorDeps } from "../server/core/floor.ts";
+import { Office } from "../server/core/office.ts";
 import { runSandboxed } from "../server/core/sandbox.ts";
 import { Store } from "../server/core/store.ts";
 import type { ApprovalRow, Role } from "../server/core/types.ts";
 import { PlatformMcp } from "../server/mcp/server.ts";
 
 export interface FakeTurn {
-  role: Role; prompt: string; cwd: string; resumed: boolean; options: AgentStart;
+  role: Role | "chief"; prompt: string; cwd: string; resumed: boolean; options: AgentStart;
   call(tool: string, input: unknown): Promise<{ text: string; error: boolean }>;
   emit(e: AgentEvent): void;
   write(file: string, content: string): void;
 }
+/** Valerie is told apart by her instructions. */
 export type Script = (t: FakeTurn) => Promise<string | void | "hang" | "crash">;
 
 /** Acts like Claude Code, including real calls to the platform over HTTP. */
@@ -24,7 +26,7 @@ export function fakeEngine(script: Script): AgentEngine {
   return { name: "fake", start(options) {
     const listeners = new Set<(e: AgentEvent) => void>();
     const emit = (e: AgentEvent) => { for (const l of listeners) l(e); };
-    const role: Role = options.instructions!.includes("the floor manager of") ? "manager" : options.instructions!.includes(", the reviewer on") ? "reviewer" : options.instructions!.includes(", an adviser on") ? "adviser" : "builder";
+    const role: FakeTurn["role"] = options.instructions!.startsWith("You are Valerie") ? "chief" : options.instructions!.includes("the floor manager of") ? "manager" : options.instructions!.includes(", the reviewer on") ? "reviewer" : options.instructions!.includes(", an adviser on") ? "adviser" : "builder";
     let over = false;
     const turn: FakeTurn = {
       role, prompt: options.prompt, cwd: options.cwd, resumed: !!options.resume, options, emit,
@@ -65,10 +67,10 @@ export async function setup(t: TestContext, script: Script, over: Partial<FloorD
   const row = store.addFloor({ name: "Sample", repo, main_branch: "main", test_command: "node --test", setup_command: "", model: "fake" });
   const mcp = new PlatformMcp<Caller>(Floor.tools());
   await mcp.listen();
-  const deps: FloorDeps = { store, engine: fakeEngine(script), mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed: true, ...over };
+  const deps: FloorDeps = { store, office: new Office(store), engine: fakeEngine(script), mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed: true, ...over };
   mkdirSync(deps.workRoot);
   const ctx = { dir, repo, store, deps, mcp, floor: await Floor.open(row, deps) };
-  t.after(async () => { await ctx.floor.close(); await mcp.close(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await ctx.floor.close(); deps.office.close(); await mcp.close(); store.close(); rmSync(dir, { recursive: true, force: true }); });
   return ctx;
 }
 

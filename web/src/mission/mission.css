@@ -18,3 +18,9 @@
 .mi-limits > small { grid-column: 1 / -1; } .mi-limits .wide { grid-column: 1 / -1; max-width: 420px; } .mi-limits .wide input { max-width: 120px; }
 .mi-final { display: block; margin-top: 6px; }
 @media (max-width: 640px) { .mi-limits { grid-template-columns: 1fr 1fr; } .mi-panel { grid-template-columns: 1fr; } .mi-panel .confirm { justify-content: start; } }
+
+/* What waits for this floor. */
+.goal.mi-line { display: grid; gap: 12px; justify-content: stretch; align-items: stretch; } .mi-line > header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; } .mi-line > header > div { flex: 1 1 260px; } .mi-line > header p { color: var(--soft); font-size: 14px; }
+.mi-queue { display: grid; gap: 8px; counter-reset: line; } .mi-queue li { counter-increment: line; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 12px; background: var(--panel); } .mi-queue li::before { content: counter(line); font: 20px/1 var(--pixel); color: var(--lamp); } .mi-queue li > div { min-width: 0; } .mi-queue b { font-weight: 600; } .mi-queue small { display: block; } .mi-queue li p { font-size: 14px; color: var(--soft); } .mi-queue .error { grid-column: 2 / -1; }
+.mi-form { display: grid; gap: 12px; padding-top: 12px; border-top: 2px dotted var(--line); } .mi-form > label { font-weight: 600; } .mi-added { display: flex; align-items: center; gap: 10px; color: var(--go); } .goal .buttons { align-items: center; }
+@media (max-width: 640px) { .mi-queue li { grid-template-columns: 20px minmax(0, 1fr); } .mi-queue li > :is(button, .confirm) { grid-column: 2; justify-self: start; } }

@@ -17,7 +17,7 @@
 /* What someone may do, and when they are called. */
 .tm-signs { display: flex; flex-wrap: wrap; gap: 6px; } .tm-signs i { font-style: normal; font-size: 13px; line-height: 1.3; padding: 2px 8px; color: var(--ink); background: #ffffff14; } .tm-signs .is-maker { background: #1f5a49; } .tm-signs .is-adviser { background: #3b4c96; }
 .tm-past { display: grid; gap: 10px; } .tm-past li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 14px; align-items: center; background: var(--panel); padding: 10px 12px; } .tm-past small { display: block; } .tm-past .tm-offerjob button { background: var(--button); color: var(--button-ink); }
-.tm-brief textarea { min-height: 200px; }
+.tm-brief textarea { min-height: 200px; } .tm-asked summary { color: var(--soft); } .tm-asked .tm-past { margin-top: 12px; }
 
 /* People to hire. */
 .tm-gallery, .tm-first { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; } .tm-first { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); } .tm-gallery li, .tm-first li { display: grid; }
@@ -48,7 +48,7 @@
 
 .tm-hirehint { margin: 3px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--wall); outline: 2px dashed var(--line); outline-offset: -2px; color: var(--soft); } .tm-hirehint span { flex: 1 1 320px; } .tm-hirehint b { color: var(--ink); }
 .tm-briefline { font-size: 14px; } .tm-briefline span { color: var(--soft); } .tm-briefline a { color: var(--lamp); white-space: nowrap; }
-.building nav b { margin-left: 8px; padding: 2px 6px 0; font-weight: 400; background: var(--lamp); color: #33200a; }
+.tabs b { margin-left: 8px; padding: 2px 6px 0; font-weight: 400; background: var(--lamp); color: #33200a; }
 
 @media (max-width: 1100px) { .tm-roster, .tm-person { grid-template-columns: minmax(0, 1fr); } .tm-roster > .tm-brief { grid-column: auto; grid-row: auto; } }
 @media (max-width: 700px) {
@@ -56,5 +56,5 @@
   .tm-room .tm-form { grid-template-columns: minmax(0, 1fr); padding: 10px; } .tm-mirror { grid-template-columns: 96px minmax(0, 1fr); justify-items: start; text-align: left; column-gap: 14px; } .tm-mirror .portrait.full { width: 96px; height: 138px; grid-row: 1 / 3; } .tm-mirror strong { align-self: end; }
   .tm-gallery, .tm-first { grid-template-columns: minmax(0, 1fr); } .tm-offer { grid-template-columns: 64px minmax(0, 1fr); } .tm-offer .portrait.full { width: 64px; height: 92px; } .tm-offer .plus { height: 92px; }
   .tm-id .portrait.full { width: 96px; height: 138px; } .tm-past li { grid-template-columns: 48px minmax(0, 1fr); } .tm-past .tm-offerjob { grid-column: 1 / -1; }
-  .building nav b { margin-left: 5px; padding-inline: 4px; }
+  .tabs b { margin-left: 5px; padding-inline: 4px; }
 }

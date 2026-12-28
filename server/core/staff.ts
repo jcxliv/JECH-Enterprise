@@ -1,4 +1,4 @@
-import { BUILDERS, MANAGER, REVIEWER } from "./names.ts";
+import { CHIEF, CREWS, everyone } from "./names.ts";
 import type { Access, Runs } from "./types.ts";
 
 // Everyone who can be hired. A specialist is the same Claude with a focused
@@ -35,12 +35,11 @@ export const presets: Preset[] = [
 ];
 
 export const MAX_STAFF = 6;
-export const MAX_CONTRACTORS = 3;
-/** Builders and hired makers working on one floor at the same time. */
-export const MAX_WORKING = 2;
 
-const reserved = [MANAGER, REVIEWER, ...BUILDERS, "Valerie", "You", "Platform", "Owner"].map((n) => n.toLowerCase());
-const contractorNames = ["Ash", "Billie", "Casey", "Devon", "Ellis", "Frankie", "Gray", "Harper", "Indy", "Jules", "Kit", "Lane", "Marlowe", "Noor", "Oakley", "Parker", "Reese", "Shay", "Toby", "Vesper", "Wren", "Yael", "Zion"];
+const reserved = [...CREWS.flatMap(everyone), CHIEF, "You", "Platform", "Owner"].map((n) => n.toLowerCase());
+const contractorNames = ["Ash", "Billie", "Casey", "Devon", "Ellis", "Frankie", "Gray", "Harper", "Indy", "Jules", "Kit", "Lane", "Marlowe", "Noor", "Oakley", "Parker", "Reese", "Shay", "Toby", "Vesper", "Wren", "Yael", "Zion",
+  "Alex", "Blair", "Cleo", "Dale", "Eden", "Flynn", "Gale", "Hollis", "Imani", "Jody", "Kerry", "Linden", "Micah", "Nev", "Onyx", "Perry", "Remy", "Sage", "Tate", "Uma", "Val", "Winter", "Xan", "Yuri", "Ziggy",
+  "Avery", "Briar", "Corin", "Darcy", "Emery", "Fern", "Genie", "Haven", "Ira", "Jaden", "Kiran", "Lux", "Monroe", "Nova", "Orion", "Phoenix", "Quill", "Rowan", "Skyler", "Teagan", "Umber", "Vale", "Wes", "Yarrow", "Zephyr"];
 
 /** A free name for a contractor. History refers to people by name, so names are never reused. */
 export function contractorName(taken: string[]): string {
