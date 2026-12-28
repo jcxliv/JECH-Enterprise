@@ -20,6 +20,33 @@ writeFileSync(join(repo, "test", "notes.test.js"), "require('node:test')('notes'
 const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=Demo", "-c", "user.email=demo@localhost", ...a], { cwd: repo });
 git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-qm", "Start");
 
+/** Goals that were merged over the last days, as real commits, so the archive, levels and trophies have something to show. */
+function seedHistory() {
+  const past: { goal: string; days: number; tasks: [title: string, worker: string, attempts: number][] }[] = [
+    { goal: "Let people add and delete notes", days: 6, tasks: [["Add a note", "Robin", 0], ["Delete a note", "Sam", 0]] },
+    { goal: "Save notes to a file", days: 5, tasks: [["Read and write notes.json", "Robin", 1], ["Keep a backup copy", "Sam", 0]] },
+    { goal: "Sort and pin notes", days: 3, tasks: [["Sort by date", "Robin", 0], ["Pin a note", "Sam", 0], ["Remember the order", "Robin", 0]] },
+    { goal: "Show when a note was last changed", days: 2, tasks: [["Last changed date", "Sam", 0]] },
+    { goal: "Print a note as plain text", days: 1, tasks: [["Plain text format", "Sam", 0], ["Print command", "Robin", 2]] },
+  ];
+  const floor = store.activeFloor()!.id;
+  for (const { goal, days, tasks } of past) {
+    const at = Date.now() - days * 86_400_000, id = store.addGoal(floor, goal).id;
+    store.replacePlan(id, tasks.map(([title], i) => ({ key: `t${i}`, title, description: `${title}.`, done_when: "Proven by tests", depends_on: [] })));
+    git("checkout", "-qb", "past");
+    store.tasks(id).forEach((t, i) => {
+      const [title, worker, attempts] = tasks[i]!, file = title.toLowerCase().replaceAll(/[^a-z]+/g, "-");
+      writeFileSync(join(repo, `${file}.js`), `// ${title}\nexports.run = (notes) => notes;\n`);
+      git("add", "-A"); git("commit", "-qm", title);
+      store.moveTask(t.id, "ready");
+      store.moveTask(t.id, "building", { worker, attempts });
+      for (const s of ["testing", "reviewing", "merging", "done"] as const) store.moveTask(t.id, s, { summary: `Added ${file}.js with tests.` });
+    });
+    git("checkout", "-q", "main"); git("merge", "-q", "--no-ff", "past", "-m", goal); git("branch", "-qd", "past");
+    store.updateGoal(id, { status: "complete", summary: goal, merge_sha: git("rev-parse", "HEAD").toString().trim(), merged_at: at });
+  }
+}
+
 const wait = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
 const step = async (t: FakeTurn, name: string, input: unknown, s: number) => { t.emit({ type: "tool", id: "1", name, input }); await wait(s); t.emit({ type: "tool_result", id: "1", ok: true }); };
 const plan = [
@@ -49,6 +76,7 @@ const engine = fakeEngine(async (t) => {
 });
 const store = new Store(":memory:");
 store.addFloor({ name: "notes-app", repo, main_branch: "main", test_command: "node --test", setup_command: "", model: "sonnet" });
+seedHistory();
 const mcp = new PlatformMcp<Caller>(Floor.tools());
 await mcp.listen();
 mkdirSync(join(dir, "work"));

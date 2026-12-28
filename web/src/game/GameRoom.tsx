@@ -1,5 +1,46 @@
 import type { OpenState } from "../api.ts";
+import { Cup, RewardArt } from "./Art.tsx";
+import { Portrait } from "./Portrait.tsx";
+import { Wardrobe } from "./Wardrobe.tsx";
+import { XpBar } from "./XpBar.tsx";
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const did = { manager: (n: number) => `${plural(n, "goal")} merged`, builder: (n: number) => `${plural(n, "task")} built and merged`, reviewer: (n: number) => `${plural(n, "merged task")} reviewed` };
 
 export function GameRoom({ s }: { s: OpenState }) {
-  return <main className="room">Level {s.progress.floor.level}</main>;
+  const { floor, pending, agents, trophies, rewards, merged } = s.progress, main = s.floor.main_branch;
+  const won = trophies.filter((t) => t.earnedAt), next = rewards.find((r) => r.level > floor.level);
+  return (
+    <main className="room game">
+      <section className="frame standing" aria-labelledby="standing">
+        <div className="badge"><span>Level</span><b>{floor.level}</b></div>
+        <div className="sum">
+          <h2 id="standing">{s.floor.name}</h2>
+          <XpBar level={floor} pending={pending} label="Floor XP" />
+          <p>{floor.xp} XP. {floor.to - floor.xp} more to level {floor.level + 1}.{pending > 0 && <span className="waiting"> {pending} XP counts once you merge the finished work.</span>}</p>
+          <p className="rule">XP comes only from tasks that were tested, reviewed and merged into {main}: {plural(merged.tasks, "task")} in {plural(merged.goals, "goal")} so far. Undoing a goal takes its XP back.</p>
+        </div>
+        <ul className="staff">{agents.map((a) => <li key={a.name}><Portrait name={a.name} /><div><strong>{a.name}</strong> <span className="lv">Lv {a.level}</span><XpBar level={a} label={`${a.name}'s XP`} /><small>{a.title}. {did[a.role](a.count)}.</small></div></li>)}</ul>
+      </section>
+
+      <section className="frame" aria-labelledby="levels">
+        <h2 id="levels">{next ? "What the next levels add" : "Every floor extra is yours"}</h2>
+        <p>Extras for the floor. They change how it looks, never what you can do.</p>
+        <ol className="track">{rewards.map((r) => {
+          const has = floor.level >= r.level;
+          return <li key={r.id} className={has ? "has" : r === next ? "next" : ""}><span className="stop">Lv {r.level}</span><RewardArt id={r.id} /><strong>{r.name}</strong><small>{r.about}</small><em>{has ? "On the floor" : r === next ? "Next" : "Later"}</em></li>;
+        })}</ol>
+      </section>
+
+      <section className="frame" aria-labelledby="trophies">
+        <h2 id="trophies">Trophies <b>{won.length} of {trophies.length}</b></h2>
+        <ul className="trophies">{[...won, ...trophies.filter((t) => !t.earnedAt)].map((t) => (
+          <li key={t.id} className={t.earnedAt ? "won" : ""}><Cup id={t.id} won={!!t.earnedAt} />
+            <div><strong>{t.name}</strong><p>{t.about}</p>{t.earnedAt ? <small>Earned {new Date(t.earnedAt).toLocaleDateString([], { day: "numeric", month: "long" })}</small> : <span className="part"><progress max={t.need} value={t.have} aria-label={`${t.name}: ${t.have} of ${t.need}`} /><small>{t.have} of {t.need}</small></span>}</div>
+          </li>))}</ul>
+      </section>
+
+      <Wardrobe agents={agents} />
+    </main>
+  );
 }
