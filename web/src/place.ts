@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 // Every page has its own address, so Back, reload and bookmarks work.
 //   #lobby   #floor/3   #floor/3/team/who/Ines   #settings   #settings/3
 
-export const tabs = { floor: "Floor", team: "Team", project: "Project", trophies: "Trophies" } as const;
+export const tabs = { floor: "Floor", team: "Team", project: "Project", reports: "Reports", trophies: "Trophies" } as const;
 export type Tab = keyof typeof tabs;
 /** `floor` is 0 in the lobby, and in settings when they are about the whole company. */
 export type Place = { page: "lobby" | "settings"; floor: number; path: string[] } | { page: "floor"; floor: number; tab: Tab; path: string[] };
@@ -21,7 +21,7 @@ export const LOBBY = "#lobby";
 /** Addresses on one floor. */
 export function at(floor: number) {
   const home = `#floor/${floor}`, team = `${home}/team`;
-  return { home, team, brief: `${team}/brief`, hire: (id = "") => `${team}/hire${id && `/${id}`}`, who: (name: string) => `${team}/who/${encodeURIComponent(name)}`, project: `${home}/project`, trophies: `${home}/trophies` };
+  return { home, team, brief: `${team}/brief`, hire: (id = "") => `${team}/hire${id && `/${id}`}`, who: (name: string) => `${team}/who/${encodeURIComponent(name)}`, project: `${home}/project`, reports: (part = "") => `${home}/reports${part && `/${part}`}`, trophies: `${home}/trophies` };
 }
 /** Settings for one floor, or with 0 for the whole company. With a key, that setting is brought into view. */
 export const settingsAt = (floor = 0, key = "") => `#settings${floor ? `/${floor}` : key && "/all"}${key && `/${encodeURIComponent(key)}`}`;

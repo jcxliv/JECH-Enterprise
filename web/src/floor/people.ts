@@ -140,7 +140,7 @@ export class Person {
     this.body.position.set(x, y);
     // Sofas and chairs stand in front of their seats, so sitters go on top of them.
     this.body.zIndex = seat === "sofa" || (this.spot.seat === "sofa" && this.steps.length < 2) ? y + 6 : y;
-    const visitor = this.state.hired === "contract", tag = (this.tag.texture = once(`tag${this.state.name}${chosen}${visitor}`, () => nameTag(this.state.name, chosen, visitor)));
+    const visitor = this.state.hired === "contract" || this.state.hired === "intern", tag = (this.tag.texture = once(`tag${this.state.name}${chosen}${visitor}`, () => nameTag(this.state.name, chosen, visitor)));
     this.tag.position.set(Math.max(4, Math.min(this.layout.w - 4 - tag.width, x - Math.round(tag.width / 2))), y + (seat === "desk" ? 13 : seat === "sofa" ? 7 : seat === "behind" ? 26 : 2) + (settled ? this.at.low ?? 0 : 0));
     const top = y - (pose.legs === "none" ? 30 : 32);
     this.bubble.visible = !!kind || chosen;
@@ -151,7 +151,7 @@ export class Person {
   private posed(pose: Pose): Texture {
     const key = JSON.stringify(pose);
     let t = this.poses.get(key);
-    if (!t) this.poses.set(key, (t = texture(drawPerson(lookOf(this.state.name), pose, this.state.hired === "contract"))));
+    if (!t) this.poses.set(key, (t = texture(drawPerson(lookOf(this.state.name), pose, this.state.hired === "contract" || this.state.hired === "intern"))));
     return t;
   }
   private sitting(seat: Seat, t: number, still: boolean, asleep: boolean, turn: boolean, cheering: boolean): Pose {

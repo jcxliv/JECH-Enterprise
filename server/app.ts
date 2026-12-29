@@ -9,6 +9,7 @@ import { digest } from "./core/digest.ts";
 import { Floor, type FloorDeps } from "./core/floor.ts";
 import { Repo } from "./core/git.ts";
 import { kindOf, type Checks } from "./core/kinds.ts";
+import { reports } from "./core/reports.ts";
 import { presets } from "./core/staff.ts";
 import type { FloorCard, FloorRow, MissionRow, Mode, NewWork, Offer, OpenPlan } from "./core/types.ts";
 import { progress } from "./game/progress.ts";
@@ -107,18 +108,19 @@ export class App {
     return {
       ...shared, floor: { ...row, shown: shown(row.repo) }, siblings: store.projectFloors(row.repo).filter((f) => f.id !== id && !f.archived).map((f) => ({ id: f.id, name: f.name, kind: f.kind })), problem: this.problems.get(id) ?? "", goal, mission: mission && this.missionView(mission), lastMission: store.lastMission(id) ?? null, progress: progress(store, id),
       finishedTasks: store.finishedTasks(id), staff: this.company.view(row, this.floors.values()), advice: store.advice(id, 30), drafting: floor?.drafting ?? false,
-      floors: store.floors().map((f) => ({ id: f.id, name: f.name })), queue: store.queue(id),
+      floors: store.floors().map((f) => ({ id: f.id, name: f.name })), queue: store.queue(id), tickets: store.tickets(id, 40), lessons: store.lessons(id),
       tasks: goal ? store.tasks(goal.id) : [], approvals: store.pending(id), agents: floor?.agents ?? [], events: store.events(id),
     };
   }
   private card(f: FloorRow): FloorCard {
     const { store } = this.deps, floor = this.floors.get(f.id), problem = this.problems.get(f.id) ?? "";
-    const goal = store.activeGoal(f.id), mission = store.activeMission(f.id), tasks = goal ? store.tasks(goal.id) : [], needs = store.pending(f.id).length;
-    const state: FloorCard["state"] = problem ? "problem" : f.paused ? "paused" : needs && !floor?.agents.some((a) => a.activity !== "idle" && a.activity !== "waiting") ? "waiting" : goal?.status === "planning" ? "planning" : goal || mission ? "working" : "free";
+    const goal = store.activeGoal(f.id), mission = store.activeMission(f.id), tasks = goal ? store.tasks(goal.id) : [], needs = store.pending(f.id).length, day = new Date().setHours(0, 0, 0, 0);
+    const tickets = store.tickets(f.id, 60), quick = { open: tickets.filter((t) => ["waiting", "working", "checking"].includes(t.status)).length, today: tickets.filter((t) => t.kind === "fix" && t.merge_sha && !t.undone && (t.ended_at ?? 0) >= day).length };
+    const state: FloorCard["state"] = problem ? "problem" : f.paused ? "paused" : needs && !floor?.agents.some((a) => a.activity !== "idle" && a.activity !== "waiting") ? "waiting" : goal?.status === "planning" ? "planning" : goal || mission || quick.open ? "working" : "free";
     return {
-      id: f.id, name: f.name, repo: f.repo, shown: shown(f.repo), kind: f.kind, checks: f.checks, tested: !!f.test_command, level: progress(store, f.id).floor.level, crew: f.crew, paused: !!f.paused, problem, state, doing: (mission ?? goal)?.text ?? "",
+      id: f.id, name: f.name, repo: f.repo, shown: shown(f.repo), kind: f.kind, checks: f.checks, tested: !!f.test_command, level: progress(store, f.id).floor.level, crew: f.crew, paused: !!f.paused, problem, state, doing: (mission ?? goal)?.text ?? "", milestone: mission?.status === "running" ? store.missionGoals(mission.id).length : 0,
       tasks: { done: tasks.filter((t) => t.status === "done").length, total: tasks.filter((t) => t.status !== "cancelled").length },
-      people: (floor?.agents ?? []).map(({ name, role, activity, detail }) => ({ name, role, activity, detail })), needs, queue: store.queue(f.id).length, startsAt: Math.min(...store.queue(f.id).map((q) => q.start_at ?? 0).filter((t) => t > Date.now())) || null,
+      people: (floor?.agents ?? []).map(({ name, role, activity, detail }) => ({ name, role, activity, detail })), needs, queue: store.queue(f.id).length, quick, startsAt: Math.min(...store.queue(f.id).map((q) => q.start_at ?? 0).filter((t) => t > Date.now())) || null,
     };
   }
   private missionView(m: MissionRow) {
@@ -131,7 +133,7 @@ export class App {
   /** Whether someone is at work, or will be later tonight. */
   private get atWork(): boolean {
     const { store } = this.deps, soon = Date.now() + 14 * 3_600_000;
-    return store.setting("computer.awake") === true && store.openFloors().some((f) => !f.paused && (["planning", "running"].includes(store.activeGoal(f.id)?.status ?? "") || ["running", "wrapping"].includes(store.activeMission(f.id)?.status ?? "") || store.queue(f.id).some((q) => q.start_at && q.start_at < soon)));
+    return store.setting("computer.awake") === true && store.openFloors().some((f) => !f.paused && (["planning", "running"].includes(store.activeGoal(f.id)?.status ?? "") || ["running", "wrapping"].includes(store.activeMission(f.id)?.status ?? "") || store.tickets(f.id, 60).some((t) => ["waiting", "working", "checking"].includes(t.status)) || store.queue(f.id).some((q) => q.start_at && q.start_at < soon)));
   }
   private push() {
     this.extras.awake?.keep(this.atWork);
@@ -210,7 +212,9 @@ export class App {
         return this.json(res, 200, { ...found, floors: this.deps.store.projectFloors(found.path).map((f) => ({ id: f.id, name: f.name, open: !f.archived, kind: f.kind })) });
       }
       if (path === "night") return this.json(res, 200, { ...nightCheck(), awake: this.deps.store.setting("computer.awake") === true });
-      const floor = this.floorOf(query), task = /^tasks\/(\d+)\/diff$/.exec(path);
+      const floor = this.floorOf(query), task = /^tasks\/(\d+)\/diff$/.exec(path), ticket = /^tickets\/(\d+)\/diff$/.exec(path);
+      if (ticket) return this.json(res, 200, { diff: await floor.quick.diff(Number(ticket[1])) });
+      if (path === "reports") return this.json(res, 200, reports(this.deps.store, floor.id));
       if (task) return this.json(res, 200, { diff: await floor.taskDiff(Number(task[1])) });
       if (path === "goal/diff") return this.json(res, 200, { diff: (await floor.goalDiff()).diff });
       if (path === "publish") return this.json(res, 200, await look(floor.repo));
@@ -282,6 +286,12 @@ export class App {
     } else if (path === "goal/stop") await floor.stopGoal();
     else if (/^queue\/\d+\/remove$/.test(path)) floor.dropQueued(Number(path.split("/")[1]));
     else if (/^goals\/\d+\/undo$/.test(path)) await floor.undoGoal(Number(path.split("/")[1]));
+    else if (path === "tickets") return { ticket: floor.quick.add(body.kind, text("text")).id };
+    else if (/^tickets\/\d+\/(cancel|hold|undo)$/.test(path)) {
+      const [, id, what] = path.split("/");
+      if (what === "cancel") await floor.quick.cancel(Number(id)); else if (what === "hold") floor.quick.setHold(Number(id), body.hold === true); else await floor.quick.undo(Number(id));
+    } else if (path === "lessons") floor.addLesson(text("text"));
+    else if (/^lessons\/\d+$/.test(path)) floor.decideLesson(Number(path.split("/")[1]), body.keep === true, text("text"));
     else if (path === "staff" || path.startsWith("staff/")) this.staff(path.split("/").slice(1), body, floor);
     else if (path.startsWith("project/")) return await this.rooms.get(floor.id)!.post(path.slice(8), body, floor) as object;
     else return undefined;
@@ -477,6 +487,12 @@ export class App {
     }
     const floor = this.floors.get(offer.floorId);
     if (!floor) throw new Error(`${offer.floor} is not open any more`);
+    if (offer.action === "fix") {
+      const words = given("text") || offer.text!;
+      floor.quick.add("fix", words, "chief");
+      save({ status: "accepted", result: "started", text: words });
+      return { started: "started", floor: offer.floorId };
+    }
     const planned = offer.work ?? (given("text") ? this.newWork("goal", { mode: store.setting("goals.mode") as string }) : null);
     const work: NewWork | null = planned && { ...planned, text: given("text") ?? planned.text, finish: given("finish") ?? planned.finish, mode: (given("mode") ?? planned.mode) as Mode, start_at: Number(body.startAt) || planned.start_at || null };
     // Hire first, so the people are there when the work is planned. Whoever is hired

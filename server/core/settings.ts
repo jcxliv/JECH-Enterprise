@@ -40,6 +40,10 @@ export const settings: Setting[] = [
   { key: "scouts.perGoal", section: "Contractors", label: "Investigators for one goal", kind: "number", default: 3, min: 0, max: 10, unit: "times",
     help: "Someone sent to look into one question and report back, for example to find the cause of a bug. They can only read, so they come without asking. 0 turns this off." },
 
+  { key: "quick.merge", section: "Quick desk", label: "Quick fixes", kind: "choice", default: "auto", help: "What happens once an intern's fix passed the tests and the review.",
+    options: [{ value: "auto", label: "Merge by themselves", help: "You can still cancel a fix, keep one back to merge yourself, or undo it later. Without automatic checks on a floor, you are always asked." }, { value: "ask", label: "Ask me first", help: "Every fix waits for your click." }] },
+  { key: "quick.files", section: "Quick desk", label: "Most files a quick fix may change", kind: "number", default: 6, min: 1, max: 20, unit: "files", advanced: true, help: "A bigger change goes to the floor manager as a suggested goal." },
+
   { key: "projects.folder", section: "Projects", label: "Where new projects go", kind: "text", default: "", max: 400, companyOnly: true, help: "Leave this empty to put them next to the JECH_Enterprise folder. You can still pick another place each time." },
   { key: "pictures.take", section: "Projects", label: "Let the team see the page", kind: "switch", default: true, help: "When work changes a page, a hidden browser without internet takes pictures on a desktop and a phone size. The reviewer and designers look at them, and you see before and after. It uses a little more of your Claude plan." },
   { key: "computer.awake", section: "Projects", label: "Keep the computer awake while a team works", kind: "switch", default: true, companyOnly: true, help: "Works on Windows, and only while the app is open. Closing a laptop's lid can still put it to sleep." },
@@ -50,9 +54,9 @@ export const settings: Setting[] = [
   { key: "missions.tasks", section: "New goals and missions", label: "Task limit for missions", kind: "number", default: 12, min: 1, max: 60, unit: "tasks", help: "Suggested when you start a mission." },
   { key: "missions.contractors", section: "New goals and missions", label: "Contractors on Autopilot", kind: "number", default: 2, min: 0, max: 10, unit: "people", help: "Suggested when you start a mission on Autopilot. It is how many may come without asking while you are away." },
 
-  model("manager", "Floor manager"), model("builder", "Builders and hired makers"), model("contractor", "Contractors"), model("reviewer", "Reviewer"), model("adviser", "Advisers"), model("scout", "Investigators"),
+  model("manager", "Floor manager"), model("builder", "Builders and hired makers"), model("contractor", "Contractors"), model("intern", "Interns at the quick desk"), model("reviewer", "Reviewer"), model("adviser", "Advisers"), model("scout", "Investigators"),
   model("chief", "Valerie", { companyOnly: true, default: "sonnet", options: [{ value: "haiku", label: "Haiku", help: "Lightest" }, { value: "sonnet", label: "Sonnet", help: "Balanced" }, { value: "opus", label: "Opus", help: "Strongest" }] }),
-  effort("manager", "Floor manager"), effort("builder", "Builders and hired makers"), effort("contractor", "Contractors"), effort("reviewer", "Reviewer"), effort("adviser", "Advisers"), effort("scout", "Investigators"), effort("chief", "Valerie", { companyOnly: true }),
+  effort("manager", "Floor manager"), effort("builder", "Builders and hired makers"), effort("contractor", "Contractors"), effort("intern", "Interns at the quick desk"), effort("reviewer", "Reviewer"), effort("adviser", "Advisers"), effort("scout", "Investigators"), effort("chief", "Valerie", { companyOnly: true }),
 
   { key: "plan.maxTasks", section: "How work is split", label: "Most tasks in one plan", kind: "number", default: 12, min: 1, max: 20, unit: "tasks", advanced: true, help: "Smaller plans are easier to check." },
   { key: "plan.extensions", section: "How work is split", label: "Times a plan may grow", kind: "number", default: 2, min: 0, max: 6, unit: "times", advanced: true, help: "When a builder finds that something else must happen first or a task is bigger than planned, the manager can add tasks. You approve them, except on Autopilot." },
@@ -72,6 +76,7 @@ export const settings: Setting[] = [
     options: [{ value: "ask", label: "Ask me", help: "On Autopilot they are refused." }, { value: "refuse", label: "Always refuse", help: "The team must find another way." }] },
   { key: "packages.policy", section: "Who talks to whom", label: "Adding packages from the internet", kind: "choice", default: "ask", advanced: true, help: "The platform downloads them. Their own install scripts never run.",
     options: [{ value: "ask", label: "Ask me", help: "On Autopilot the team does without." }, { value: "allow", label: "Allow", help: "Also on Autopilot. You see new packages in the changes before you merge." }, { value: "refuse", label: "Never", help: "The team does without." }] },
+  { key: "lessons.suggest", section: "Who talks to whom", label: "Suggest lessons after a goal", kind: "switch", default: true, advanced: true, help: "When something went wrong on the way, the manager looks at why and suggests what to remember. You keep or drop each one in Reports. Uses a little of your Claude plan." },
   { key: "notes.keep", section: "Who talks to whom", label: "Hired people keep notes", kind: "switch", default: true, advanced: true, help: "They remember useful facts about each project. You can read and change them on their page." },
 
   words("everyone", "Everyone", "House rules for the whole team, for example \"Use British spelling\" or \"Never add packages\"."),

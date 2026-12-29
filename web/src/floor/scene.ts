@@ -4,7 +4,7 @@ import type { AgentState } from "../../../server/core/types.ts";
 import type { Progress } from "../../../server/game/types.ts";
 import { isEmblem } from "./emblems.ts";
 import { fit, plain, textWidth } from "./font.ts";
-import { battery, beacon, boards, bookcase, cat, changing, decor, doorSign, elevator, kindPoster, nameSign, readingLamp, rewardOf, screenLight, stringLights, tank, thing, tray, trophyCase } from "./furniture.ts";
+import { battery, beacon, boards, bookcase, cat, changing, counter, decor, doorSign, elevator, kindPoster, nameSign, readingLamp, rewardOf, screenLight, stringLights, tank, thing, tray, trophyCase } from "./furniture.ts";
 import { layouts, postsOf, type Post } from "./layout.ts";
 import { Seats } from "./seats.ts";
 import { sprite, Stage, type Placer } from "./stage.ts";
@@ -17,6 +17,8 @@ import { paintLight, paintRooms, paperOf, phaseOf, wallStrip, wallTone } from ".
 export interface SceneData {
   agents: AgentState[]; power: number | null; paused: boolean; finished: number; waiting: number;
   name?: string; who?: string | null; progress?: Progress;
+  /** Open tickets at the quick desk. */
+  tickets?: number;
   /** What the floor is for. It hangs on the wall. */
   kind?: string;
   /** People hired since the owner last looked at the floor. They walk in and are welcomed. */
@@ -64,6 +66,7 @@ export async function createScene(host: HTMLElement, kind: keyof typeof layouts,
     slot("case", `${has("case")}${earned}`, () => (has("case") ? trophyCase(earned, p!.trophies.length) : null), spot("case").x, spot("case").y);
     slot("shelf", String(data.finished), () => bookcase(data.finished), layout.shelf.x, layout.shelf.y);
     slot("tray", String(data.waiting), () => tray(data.waiting), layout.tray.x, layout.tray.y);
+    slot("counter", String(data.tickets ?? 0), () => counter(data.tickets ?? 0, layout.counter.w), layout.counter.x, layout.counter.y);
     const color = data.paused ? "#8a86a8" : data.power === null ? "#5fa8b8" : n <= 2 ? "#ee5a4a" : n <= 4 ? "#f2b04a" : "#6fd08a";
     slot("battery", `${n}${color}`, () => battery(n, color), layout.battery.x, layout.battery.y);
     slot("name", `${data.name}${has("gold")}`, () => (data.name ? nameSign(fit(data.name, layout.sign.w - 12), layout.sign.w, has("gold")) : null), layout.sign.x, layout.sign.y, room.y + room.wall + 0.3);
@@ -82,7 +85,7 @@ export async function createScene(host: HTMLElement, kind: keyof typeof layouts,
     stage.paintGround(`${phase}${has("arcade")}${has("garden")}${!!data.progress}`, () => {
       const p = paintRooms(layout, phase, has);
       for (const t of layout.things) if (shown(t.id)) p.shadow(t.x + 1, t.y - 1, Math.round(thingWidth(t.id) / 2) - 1, 3);
-      return p.shadow(layout.shelf.x, layout.shelf.y - 1, 30, 3).shadow(layout.tray.x, layout.tray.y - 1, 12, 3).shadow(layout.battery.x, layout.battery.y - 1, 16, 3);
+      return p.shadow(layout.counter.x, layout.counter.y - 1, layout.counter.w / 2, 3).shadow(layout.shelf.x, layout.shelf.y - 1, 30, 3).shadow(layout.tray.x, layout.tray.y - 1, 12, 3).shadow(layout.battery.x, layout.battery.y - 1, 16, 3);
     });
     stage.paintLight(`${phase}${data.paused}${lit.map((l) => `${l.x},${l.y}`).join()}`, (p) => paintLight(p, layout, phase, data.paused, lit), wallTone(phase, data.paused));
     for (const p of people.values()) { const at = p.station?.seat === "desk" ? p.station : null, c = at ? SCREEN[p.state.activity] : undefined; slot(`screen${p.state.name}`, c ? `${c}${at!.x}` : "", () => (c ? screenLight(c) : null), at?.x ?? 0, (at?.y ?? 0) + 9, (at?.y ?? 0) + 9.1); }

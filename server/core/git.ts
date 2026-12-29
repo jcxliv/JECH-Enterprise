@@ -114,7 +114,14 @@ export class Repo {
   /** Names of files a task branch changes. */
   async changedFiles(from: string, to: string): Promise<string[]> { return (await git(["diff", "--name-only", "-z", "--diff-filter=d", `${from}...${to}`], this.path)).split("\0").filter(Boolean); }
   /** What a task branch changes compared with the shared work so far. */
-  async taskDiff(branch: string): Promise<string> { return git(["diff", "--no-ext-diff", "--no-textconv", `${this.work}...${branch}`], this.path); }
+  async taskDiff(branch: string, from = this.work): Promise<string> { return git(["diff", "--no-ext-diff", "--no-textconv", `${from}...${branch}`], this.path); }
+  /** How much a branch changes. Pictures and other files without lines count as files only. */
+  async size(branch: string, from: string): Promise<{ files: string[]; lines: number }> {
+    const rows = (await git(["diff", "--numstat", "-z", "--no-renames", `${from}...${branch}`], this.path)).split("\0").filter(Boolean).map((l) => l.split("\t"));
+    return { files: rows.map((r) => r[2]!), lines: rows.reduce((n, [plus, minus]) => n + (Number(plus) || 0) + (Number(minus) || 0), 0) };
+  }
+  /** What one merge brought into main. */
+  async mergeDiff(sha: string): Promise<string> { return git(["diff", "--no-ext-diff", "--no-textconv", `${sha}^1`, sha], this.path); }
   async goalDiff(): Promise<{ stat: string; diff: string }> {
     const range = `${this.main}...${this.work}`;
     return {
@@ -123,10 +130,10 @@ export class Repo {
     };
   }
   /** Changes to tests that existed before. New tests are fine; edited ones deserve a look. */
-  async testChanges(branch: string): Promise<TestChange[]> {
-    const parts = (await git(["diff", "--name-status", "-z", "--diff-filter=MDR", `${this.work}...${branch}`], this.path)).split("\0").filter(Boolean);
+  async testChanges(branch: string, from = this.work): Promise<TestChange[]> {
+    const parts = (await git(["diff", "--name-status", "-z", "--diff-filter=MDR", `${from}...${branch}`], this.path)).split("\0").filter(Boolean);
     // Lines removed per file. Adding tests to a file is normal; removing or rewriting lines deserves a look.
-    const removed = new Map((await git(["diff", "--numstat", "-z", "--no-renames", "--diff-filter=M", `${this.work}...${branch}`], this.path)).split("\0").filter(Boolean)
+    const removed = new Map((await git(["diff", "--numstat", "-z", "--no-renames", "--diff-filter=M", `${from}...${branch}`], this.path)).split("\0").filter(Boolean)
       .map((l) => { const [, minus, file] = l.split("\t"); return [file!, minus!] as const; }));
     const out: TestChange[] = [];
     for (let i = 0; i < parts.length;) {
@@ -198,18 +205,18 @@ export class Repo {
   async mainMoved(): Promise<boolean> { return !(await this.contains(this.work, this.main)); }
 
   /** Merge the approved work into main. Never touches a main that has unsaved changes. */
-  async mergeToMain(message: string, scratch: string): Promise<string> {
+  async mergeToMain(message: string, scratch: string, from = this.work): Promise<string> {
     const head = (await git(["rev-parse", "--abbrev-ref", "HEAD"], this.path)).trim();
     if (head === this.main) {
       if (await this.unsaved()) {
         throw new Error(`your ${this.main} branch has uncommitted changes; commit or stash them, then approve again`);
       }
-      try { await git(["merge", "--no-ff", "--no-verify", "-m", message, this.work], this.path); }
+      try { await git(["merge", "--no-ff", "--no-verify", "-m", message, from], this.path); }
       catch (err) { await git(["merge", "--abort"], this.path).catch(() => {}); throw err; }
     } else {
       await this.removeWorktree(scratch);
       await git(["worktree", "add", scratch, this.main], this.path);
-      try { await this.wt(scratch, ["merge", "--no-ff", "--no-verify", "-m", message, this.work]); }
+      try { await this.wt(scratch, ["merge", "--no-ff", "--no-verify", "-m", message, from]); }
       finally { await this.removeWorktree(scratch); }
     }
     return (await this.sha(this.main))!;

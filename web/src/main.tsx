@@ -10,5 +10,7 @@ import "./team/team.css";
 import "./lobby/lobby.css";
 import "./open/open.css";
 import "./settings/settings.css";
+import "./quick/quick.css";
+import "./reports/reports.css";
 
 createRoot(document.getElementById("root")!).render(<App />);

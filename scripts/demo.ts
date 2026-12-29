@@ -33,7 +33,7 @@ import { Office } from "../server/core/office.ts";
 import { runSandboxed } from "../server/core/sandbox.ts";
 import { presets } from "../server/core/staff.ts";
 import { Store } from "../server/core/store.ts";
-import type { Employee, Finding, FloorRow } from "../server/core/types.ts";
+import type { Employee, Finding, FloorRow, TicketRow } from "../server/core/types.ts";
 import { PlatformMcp } from "../server/mcp/server.ts";
 import { createProject } from "../server/project/folders.ts";
 import { canTakePictures, SIZES, takePictures, type Shooter } from "../server/project/pictures.ts";
@@ -157,6 +157,8 @@ function history({ id: floor, repo }: FloorRow, past: Past) {
     });
     git(repo, "checkout", "-q", "main"); git(repo, "merge", "-q", "--no-ff", "past", "-m", goal); git(repo, "branch", "-qd", "past");
     store.updateGoal(id, { status: "complete", summary: goal, merge_sha: git(repo, "rev-parse", "HEAD").toString().trim(), merged_at: ago(days) });
+    store["patch"]("goals", id, { created_at: ago(days) - 25 * 60_000 });
+    store.tasks(id).forEach((t, i) => store["patch"]("tasks", t.id, { done_at: ago(days) - (tasks.length - i) * 4 * 60_000 }));
   }
 }
 /** There is no way to hire in the past, except here. */
@@ -252,6 +254,26 @@ async function seed() {
   said(ines, 2, "milestone", "", "Sorting and pinning both work as described.", []);
   said(kofi, 3, "milestone", "", "The date is easy to read.", [{ level: "low", what: "The date shows seconds, which nobody needs.", where: "app.js" }]);
   said(ines, 4, "milestone", "", "Printing works, but the README does not mention it.", [{ level: "medium", what: "Add one line about printing to the README, or people will not find it.", where: "README.md" }]);
+
+  // The quick desk had some small work already, and the team learned a few things.
+  const ticket = (kind: TicketRow["kind"], text: string, worker: string, hours: number, result: string, edit?: [file: string, more: string]) => {
+    const { id } = store.addTicket(notesWeb.id, kind, text, "desk"), at = Date.now() - hours * 3_600_000;
+    let merge_sha: string | null = null;
+    if (edit) {
+      git(notesWeb.repo, "checkout", "-q", "-b", "quick"); writeFileSync(join(notesWeb.repo, edit[0]), readFileSync(join(notesWeb.repo, edit[0]), "utf8") + edit[1]);
+      git(notesWeb.repo, "commit", "-qam", `Quick fix: ${text}`); git(notesWeb.repo, "checkout", "-q", "main"); git(notesWeb.repo, "merge", "-q", "--no-ff", "quick", "-m", `Quick fix: ${text}`); git(notesWeb.repo, "branch", "-D", "quick");
+      merge_sha = git(notesWeb.repo, "rev-parse", "HEAD").toString().trim();
+    }
+    store["patch"]("tickets", id, { status: "done", worker, result, merge_sha, created_at: at - 120_000, ended_at: at });
+  };
+  ticket("fix", "The delete button is hard to read", "Dot", 30, "The text on the delete button is bold now.", ["style.css", "\n.delete { font-weight: 700; }\n"]);
+  ticket("question", "Where are my notes saved?", "Moss", 26, "In your browser, on this computer only. Nothing is sent anywhere.\n\nThat also means they are not on your phone, and clearing the browser's data deletes them.");
+  ticket("fix", "Say in the README that there is nothing to install", "Pip", 2, "The README now says in one line that nothing has to be installed.", ["README.md", "\nThere is nothing to install: open the page and start.\n"]);
+  for (const [text, why, days] of [["A note's text is trimmed before it is saved, so compare trimmed text in tests.", "Two tasks were sent back because a test compared text with a space at the end.", 3], ["New buttons need a label for screen readers.", "Quinn sent the delete button back for this.", 2]] as const) {
+    const id = store.addLesson({ floor_id: notesWeb.id, kind: "lesson", text, why, by: notesWeb.crew.manager, status: "kept" });
+    store["patch"]("lessons", id, { created_at: Date.now() - days * 86_400_000, decided_at: Date.now() - days * 86_400_000 });
+  }
+  store.addLesson({ floor_id: notesWeb.id, kind: "lesson", text: "Check new pages on paper too, because this board is made to be printed.", why: "The print command needed three tries, each time because the notes ran off the page.", by: notesWeb.crew.manager });
 
   // The branch where finished work comes together, as it is while a goal is going on.
   for (const f of [notesWeb, recipes]) git(f.repo, "branch", WORK_BRANCH);
@@ -527,6 +549,9 @@ async function valerie(t: FakeTurn): Promise<string> {
   if (has("team", "department") && open[0]) return answered("suggest_floor", { how: "department", name: `${open[0].name} ${team === "features" ? "new features" : team}`, type: team, idea: said, project_of: open[0].name, first_goal: team === "testing" ? "Find the three things that would hurt people most if they broke, and prove each with a test." : team === "design" ? "Make the first page easier to read on a phone." : "", why: `They work on ${open[0].name} beside its own team, so neither has to wait for the other.` }, "A second team can work on the same project at the same time. Their changes are combined before anything is merged.");
   if (has("folder", "already have", "existing")) return answered("suggest_floor", { how: "existing", name: "My project", type: "software", idea: said, why: "You have the files already, so the team starts from those." }, "Good, then we start from what you have. Choose the folder on the card.");
   const about = floors.find((f) => (f.name === "recipe-box" && has("recipe", "dish")) || (f.name === "notes-web" && has("notes?\\b")) || (f.name === "star-map" && has("stars?\\b")));
+  const small = open[0] ?? about;
+  if (small && /\?\s*$/.test(said) && has("where", "why", "what", "how many", "which")) return answered("ask_floor", { floor: small.name, question: said }, `I asked the quick desk on ${small.name}. The answer shows up here in a moment.`);
+  if (small && has("bigger", "smaller", "typo", "wording", "fix the", "title")) return answered("suggest_fix", { floor: small.name, text: said, why: "That is small enough for an intern, so nobody has to stop what they are doing." }, `That is quick work for ${small.name}.`);
   if (!open.length && !about && !has("away", "tonight", "everyone", "working on") && (!floors.length || has("i want", "i need", "i would like", "something", "make me", "build", "find out", "which", "write", "game", "plan our"))) {
     const type = has("game", "puzzle", "quiz") ? "game" : has("find out", "which", "compare", "research", "worth") ? "research" : has("budget", "spreadsheet", "numbers", "chart") ? "data" : has("rename", "sort", "automat") ? "automation" : has("story", "book", "guide", "write", "letter") ? "writing" : has("website", "homepage", "portfolio", "club") ? "website" : "webapp";
     const name = has("meal", "dinner", "cook") ? "Meal planner" : has("heat pump") ? "Heating choice" : said.replace(/^(i (want|need|would like)|make me|build|find out|write)\s+(something |a |an |the )?(to |for |about )?/i, "").split(/\s+/).slice(0, 3).join(" ").replace(/[^\w ]/g, "").replace(/^./, (c) => c.toUpperCase()) || "New idea";
@@ -555,6 +580,22 @@ async function valerie(t: FakeTurn): Promise<string> {
 // A fake agent only sees its own prompt, so its earlier tries are kept here.
 const tries = new Map<string, { job: Job | undefined; n: number; seeded: boolean }>();
 const talks = new Map<string, { goal: string; contractors: boolean }>();
+/** What someone at the quick desk does. Small things are really changed. */
+async function intern(t: FakeTurn, read: (file: string) => string, exists: (file: string) => boolean): Promise<string | void> {
+  const asked = t.prompt.split("\n\n")[1] ?? t.prompt, has = (...words: string[]) => words.some((w) => asked.toLowerCase().includes(w));
+  await step(t, "Read", { file_path: exists("index.html") ? "index.html" : "README.md" }, 4);
+  if (t.options.instructions!.includes("You answer the owner's question")) {
+    await step(t, "Grep", { pattern: "localStorage" }, 5);
+    return has("save", "store", "where") && exists("app.js") ? "In your browser, on this computer only. The page never sends anything away.\n\nThat also means nothing shows up on your phone, and clearing the browser's data deletes it." : "This is a scripted demo, so I did not really look. With a real team, you get an answer from your project's own files here, in plain words.";
+  }
+  if (has("login", "account", "everything", "rewrite", "app store", "chat")) { await t.call("too_big", { why: "This needs several steps that build on each other, and a choice from you about who may see what.", goal: `${asked}\n\nAn intern looked at it: the page has no idea of users yet, so that has to come first.` }); return; }
+  const css = exists("style.css");
+  await step(t, "Edit", { file_path: css ? "style.css" : "README.md" }, 7);
+  if (css) t.write("style.css", `${read("style.css")}\n/* ${asked.replace(/[*/\n]/g, " ").slice(0, 80)} */\nh1 { ${has("colour", "color") ? "color: #ffe08a" : has("small") ? "font-size: 28px" : "font-size: 52px"}; }\n`);
+  else t.write("README.md", `${exists("README.md") ? read("README.md") : ""}\nChanged by an intern: ${asked.slice(0, 100)}\n`);
+  await step(t, "Bash", { command: "npm test" }, 3);
+  await t.call("report_done", { summary: css ? (has("colour", "color") ? "The title has a warm yellow now." : has("small") ? "The title is smaller now." : "The title is bigger now.") : "Added it to the README." });
+}
 const engine = fakeEngine(async (t) => {
   if (t.role === "chief") return valerie(t);
   const rules = t.options.instructions!, whoIs = (title: string | undefined) => title && new RegExp(`^- ([^,\\n]+), ${title}\\.`, "m").exec(rules)?.[1];
@@ -562,7 +603,13 @@ const engine = fakeEngine(async (t) => {
   const project = exists("package.json") ? String(JSON.parse(read("package.json")).name) : exists("reports") ? "reports" : exists("texts") ? "texts" : "", mine = groupsOf[project] ?? starters.filter((x) => exists(x.file) || (x.file === "reports/.gitkeep" && exists("reports"))).slice(0, 1).map((x) => x.group), look = exists("app.js") ? "app.js" : "README.md";
   t.emit({ type: "usage_limit", status: "allowed_warning", window: "five_hour", usedPercent: 0.42, resetsAt: Date.now() / 1000 + 7200 });
   await wait(1);
+  if (rules.includes("an intern at the quick desk")) return intern(t, read, exists);
   if (t.role === "manager") {
+    if (t.prompt.includes("These things went wrong")) {
+      await step(t, "Read", { file_path: look }, 4);
+      await t.call("suggest_lessons", { lessons: [{ text: "Lines in saved notes end with one line break, never two.", why: "The same line break problem came back twice before someone looked at the file itself." }] });
+      return;
+    }
     if (t.prompt.includes("asks:")) { await wait(4); return "Keep it separate, so the board stays clean."; }
     if (t.prompt.includes("propose_brief")) {
       await step(t, "Read", { file_path: "README.md" }, 3); await step(t, "Read", { file_path: look }, 3);

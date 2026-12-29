@@ -8,6 +8,8 @@ import { Emblem, Icon } from "../game/Art.tsx";
 import { GoalPanel, isActive } from "../mission/GoalPanel.tsx";
 import { at, settingsAt, tabs, type Tab } from "../place.ts";
 import { ProjectRoom } from "../project/ProjectRoom.tsx";
+import { QuickDesk } from "../quick/QuickDesk.tsx";
+import { ReportsRoom } from "../reports/ReportsRoom.tsx";
 import { count, names } from "../project/words.ts";
 import { TeamRoom } from "../team/TeamRoom.tsx";
 import { hiredHere, link, present } from "../team/who.ts";
@@ -23,12 +25,12 @@ import { Agent } from "./Team.tsx";
 import { atWork, inLine } from "./turns.ts";
 
 export function FloorView({ s, tab, path }: { s: OpenState; tab: Tab; path: string[] }) {
-  const { floor } = s, { busy, run, problem } = useAction(), here = at(floor.id), checks = checksOf(floor), [note, setNote] = useDraft(`note:${floor.id}`, "");
+  const { floor } = s, { busy, run, problem } = useAction(), here = at(floor.id), checks = checksOf(floor), [note, setNote] = useDraft(`note:${floor.id}`, ""), ideas = s.lessons.filter((l) => l.status === "suggested").length;
   return (
     <div className="building">
       <header className="floorhead">
         <div className="where"><h2>{floor.name}</h2><span>{floor.main_branch} branch, {floor.model}</span></div>
-        <nav className="tabs" aria-label="Rooms">{(Object.entries(tabs) as [Tab, string][]).map(([id, name]) => <a key={id} href={id === "floor" ? here.home : `${here.home}/${id}`} aria-current={tab === id ? "page" : undefined}>{name}{id === "floor" && tab !== "floor" && s.approvals.length > 0 && <b>{s.approvals.length}<span className="pr-hidden"> waiting for you</span></b>}</a>)}</nav>
+        <nav className="tabs" aria-label="Rooms">{(Object.entries(tabs) as [Tab, string][]).map(([id, name]) => <a key={id} href={id === "floor" ? here.home : `${here.home}/${id}`} aria-current={tab === id ? "page" : undefined}>{name}{id === "floor" && tab !== "floor" && s.approvals.length > 0 && <b>{s.approvals.length}<span className="pr-hidden"> waiting for you</span></b>}{id === "reports" && ideas > 0 && <b>{ideas}<span className="pr-hidden"> to decide about</span></b>}</a>)}</nav>
         <Hud s={s} />
         <button className="pause" disabled={busy} onClick={() => run(() => post("floor/pause", { paused: !floor.paused }, floor.id))}>{floor.paused ? "Resume floor" : "Pause floor"}</button>
         <p className="fl-about"><KindTag kind={floor.kind} note={floor.kind_note} />{checks && <i>{checks}</i>}<span className="path">{floor.shown}</span>
@@ -39,6 +41,7 @@ export function FloorView({ s, tab, path }: { s: OpenState; tab: Tab; path: stri
       {problem}
       {tab === "team" && <TeamRoom s={s} path={path} />}
       {tab === "project" && <ProjectRoom s={s} />}
+      {tab === "reports" && <ReportsRoom s={s} part={path[0] ?? ""} />}
       {tab === "trophies" && <GameRoom s={s} />}
       {tab === "floor" && <Work s={s} />}
     </div>
@@ -53,11 +56,12 @@ function Work({ s }: { s: OpenState }) {
   return (
     <>
       <section className="stage" aria-label="The floor">
-        <Scene floor={floor.id} crew={floor.crew} people={people} staff={s.staff} data={{ agents: s.agents, power: s.usage.usedPercent ?? null, paused: !!floor.paused || !!planWait(s), finished: s.finishedTasks, waiting: s.approvals.length, name: floor.name, kind: floor.kind, who, progress: s.progress }} events={s.events} pick={pick} />
+        <Scene floor={floor.id} crew={floor.crew} people={people} staff={s.staff} data={{ agents: s.agents, power: s.usage.usedPercent ?? null, paused: !!floor.paused || !!planWait(s), finished: s.finishedTasks, waiting: s.approvals.length, tickets: s.tickets.filter((t) => ["waiting", "working", "checking"].includes(t.status)).length, name: floor.name, kind: floor.kind, who, progress: s.progress }} events={s.events} pick={pick} />
         <PlanNote s={s} />
         <TurnNote s={s} />
         {s.drafting && <p className="turnnote" role="status"><Icon kind="writing" color="#ffcb5c" /><span><b>{floor.crew.manager} is writing the project brief.</b> It appears under Needs you in a minute or two, for you to correct.</span></p>}
         <GoalPanel s={s} />
+        <QuickDesk s={s} />
         <ul className="team">{people.map((p) => <Agent key={p.name} p={p} on={who === p.name} pick={() => pick(p.name)} task={s.tasks.find((t) => t.id === p.now?.taskId)} />)}</ul>
         {hiredHere(s).length === 0 && <p className="tm-hirehint"><span><b>Need a special skill?</b> Hire someone to check the project against its goals, find gaps in the tests, or do a job you describe.</span> <a className="button" href={link(s).hire()}>Hire a specialist</a></p>}
         {s.tasks.length > 0 && <Board tasks={s.tasks} asking={s.approvals.filter((a) => a.kind === "task").map((a) => a.task_id)} showDiff={showTask} s={s} />}

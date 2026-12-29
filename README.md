@@ -1,12 +1,12 @@
 # JECH Enterprise
 
-A local, gamified workspace where each floor is a project with its own team of Claude agents. You give a floor a goal. A manager plans it, builders build it, a reviewer checks it, and you approve what reaches your main branch.
+A local, gamified workspace where each floor is a project with its own team of Claude agents. You give a floor a goal. A manager plans it, builders build it, a reviewer checks it, and you approve what reaches your main branch. Small changes and questions go to a quick desk, next to the bigger work.
 
 The Floor tab shows the team at work. The Project tab shows what your project is, what each merged goal changed, and lets you try it or undo a change. Several floors can be open at once, and each project keeps its own floor, so its history and XP are there when you reopen it.
 
 ## The building
 
-The app opens in the lobby. It shows what needs you on every floor, what each floor is doing, and Valerie, your chief of staff. Tell her what you want, even just an idea: she suggests a new floor, a department, or work for a floor you have, on a card you can change. She starts, approves and merges nothing.
+The app opens in the lobby. It shows what needs you on every floor, what each floor is doing, and Valerie, your chief of staff. Tell her what you want, even just an idea: she suggests a new floor, a department, work for a floor you have or a quick fix, on a card you can change. Questions about a project she passes on to its floor, and the answer comes back to you. She starts, approves and merges nothing.
 
 ## Opening a floor
 
@@ -47,6 +47,25 @@ No project handy? `npm run sample` makes a small notes page to practise on. `npm
 4. Accepted work is combined on the `jech/work` branch and tested again if anything else changed.
 5. You approve the merge into main. Three failed tries on a task also come to you.
 
+## The quick desk
+
+Every floor has a small desk for things that are not worth a plan:
+
+- **A quick fix:** an intern makes one small change in a folder of its own. The tests run and the reviewer checks it, like everything else. Then it goes into main **by itself**, even while the team is in the middle of something bigger. The team takes it in between milestones, or when its own work is merged.
+- **A question:** someone reads the project and answers in plain words. Nothing changes.
+
+You can cancel a fix while it is being made, keep one back to merge it yourself, or undo it later. In the settings you can switch to approving every fix. On a floor without automatic checks you always approve them. When a request needs a new package, many files, a choice from you or a third try, the intern stops and suggests it as a goal for the team.
+
+Interns come for one ticket. They skip the planning, leave no notes and never use up the team's last place to work.
+
+## Reports and lessons
+
+The Reports tab shows a floor's **main work**, **small changes**, **answers**, **lessons** and **advice**, each with who did it and how it went.
+
+Everyone starts each task with a clear head, so what a floor learned has to be written down. After a goal where something went wrong, the manager looks at why and suggests up to three **lessons**. You keep, change or drop each one, and nothing counts before you keep it. The core team, contractors and interns read the kept ones, the floor's **handbook**, before every task. Lessons cannot change what anyone is allowed to do. The page also shows how often work passed at the first try, before and after.
+
+XP and levels are for fun. They show merged work and unlock things to look at, and make nobody better at the job.
+
 ## The team, and hiring
 
 Every floor has its own core team: a manager who plans, two builders and a reviewer. On your first floor they are Morgan, Robin, Sam and Quinn. You can hire specialists on the Team tab.
@@ -73,7 +92,7 @@ A **goal** is one feature or fix. A **mission** is something bigger with a finis
 
 - **Supervised:** you approve the plan, every finished task and the merge.
 - **Milestone:** you approve each plan and each merge.
-- **Autopilot** (missions only): nothing waits for you. Unusual commands are refused, Morgan answers questions, and stuck tasks are skipped and reported. Work collects on `jech/work`, and main never changes until you approve the final report.
+- **Autopilot** (missions only): nothing waits for you. Unusual commands are refused, Morgan answers questions, and stuck tasks are skipped and reported. Work collects on `jech/work` and stays out of main until you approve the final report.
 
 ### Overnight
 
@@ -97,7 +116,7 @@ Agents judge how to do the work. Ordinary code decides task status, runs the tes
 
 ## Settings
 
-The gear icon opens the settings, for the whole company or for one floor. Basic settings cover pace, contractors and how much the team asks you. Advanced settings cover the model and effort for each role, how work is split, what happens when things go wrong, who may ask whom, and standing instructions. Some things cannot be turned off: every change is reviewed, and tested wherever the project has tests, nothing reaches main without you, and everyone works in their own folder and in the sandbox.
+The gear icon opens the settings, for the whole company or for one floor. Basic settings cover pace, contractors and how much the team asks you. Advanced settings cover the model and effort for each role, how work is split, what happens when things go wrong, who may ask whom, and standing instructions. Some things cannot be turned off: every change is reviewed, and tested wherever the project has tests, nothing reaches main that you did not ask for, and everyone works in their own folder and in the sandbox.
 
 ## Your Claude account
 
@@ -122,6 +141,7 @@ JECH Enterprise starts the `claude` program you installed and signed in to. It n
 | `npm test` | Tests with a fake agent, free to run |
 | `npm run typecheck` | Checks types |
 | `npm run proof` | Checks that Claude Code still works the way this app needs (uses a little of your plan) |
+| `node scripts/desk.ts` | Ten small requests to real interns while a team builds something, on a throwaway copy (uses some of your plan) |
 | `npm run trial` | One real goal from start to finish on a throwaway project (uses some of your plan). Add `-- --mission` for a small Autopilot mission, `-- --building` for two floors at once, or `-- --staff` for one with hired specialists and a contractor |
 | `node scripts/valerie.ts` | Asks the real Valerie 24 different things and checks what she suggests (uses a little of your plan) |
 | `node scripts/rehearsal.ts <project>` | A rehearsal for the night on a copy of a project, with a crash and a pretend plan limit (uses some of your plan, up to 40 minutes) |

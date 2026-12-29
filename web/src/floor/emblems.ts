@@ -28,6 +28,8 @@ const art = {
   folder: ["...........", ".YYYY......", "YyyyyY.....", "YYYYYYYYYY.", "YyyyyyyyyyY", "yyyyyyyyyyY", "yyyyyyyyyyY", "yyyyyyyyyyY", "yyyyyyyyyyY", "YYYYYYYYYYY", "..........."],
   project: ["...........", ".YYYY......", "YyyyyY.....", "YYYYYYYYYY.", "YyyyyyyyyyY", "yyyyyyyGyyY", "yyyyyyGgyyY", "yyGyyGgyyyY", "yyGgGgyyyyY", "YYYGgYYYYYY", "..........."],
   team: ["...nn......", "..nnnn.....", "..eeee..oo.", "..eeee.oooo", "...ee..aaaa", ".bbbbb.aaaa", "bbbbbbb.aa.", "bbbbbbbrrrr", "bbbbbbbrrrr", "bbbbbbbrrrr", "bbbbbbbrrrr"],
+  bell: ["...........", "....kkk....", ".....k.....", "...yyyyy...", "..ywyyyyY..", ".ywyyyyyYY.", ".ywyyyyyYY.", ".yyyyyyyYY.", ".YYYYYYYYY.", "nnnnnnnnnnn", "aaaaaaaaaaa"],
+  book: ["...........", ".PPPPPPPPw.", ".PppppppPw.", ".PpyyyypPw.", ".PpppppPPw.", ".PpyyyypPw.", ".PppppppPw.", ".PppppppPw.", ".PPPPPPPPw.", ".PwwwwwwwW.", "..PPPPPPPP."],
   cup: ["..w...w....", "...w...w...", "..w...w....", "...........", "rrrrrrrr...", "rmrrrrrrrr.", "rmrrrrrR.r.", "rmrrrrrR.r.", "rrrrrrrRrr.", "rrrrrrRR...", ".rrrrrR...."],
 } as const;
 export type EmblemId = keyof typeof art;

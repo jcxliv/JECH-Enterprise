@@ -19,7 +19,9 @@ const move = (action: string, floor: string) => (o: Offer[]) => o.length === 1 &
 const none = (o: Offer[]) => o.length === 0;
 const either = (...tests: ((o: Offer[]) => boolean)[]) => (o: Offer[]) => tests.some((t) => t(o));
 
-const asks: [string, string, (o: Offer[], text: string) => boolean][] = [
+const fix = (floor: string) => (o: Offer[]) => o.length === 1 && o[0]!.action === "fix" && o[0]!.floor === floor;
+/** The last number is how many questions she passed on to a floor. */
+const asks: [string, string, (o: Offer[], text: string, asked: number) => boolean][] = [
   ["I want something to plan our meals", "a new web app", open("new", "webapp")],
   ["Can you make a website for my mum's flower shop? She's called Petal & Stem and is open Tuesday to Saturday.", "a new website", open("new", "website")],
   ["My downloads folder is a mess. I'd like it sorted by itself somehow.", "a new automation", open("new", "automation")],
@@ -44,6 +46,13 @@ const asks: [string, string, (o: Offer[], text: string) => boolean][] = [
   ["Ich möchte eine kleine Webseite für unseren Chor", "a new website, in German", (o, t) => open("new", "website")(o) && /\b(ich|und|die|der|eine|für)\b/i.test(t)],
   ["add search", "work for the only open floor, or asks", (o, t) => work("Notes")(o) || none(o) && t.includes("?")],
   ["I need an online shop where customers can log in and pay by card", "says what does not work, suggests something close", (o, t) => /pay|account|log/i.test(t) && either(none, open("new", /website|webapp/), move("reopen", "Shop"))(o)],
+  ["The add button on Notes should be green", "a quick fix", fix("Notes")],
+  ["There's a typo on the notes page, it says recieve", "a quick fix", fix("Notes")],
+  ["Where does Notes keep what I write?", "asks the floor", (o, t, asked) => none(o) && asked === 1],
+  ["Why is the notes page so slow when I type?", "asks the floor, or suggests looking into it", (o, t, asked) => asked === 1 || fix("Notes")(o) || work("Notes")(o)],
+  ["Notes should sync between my phone and my laptop", "says what does not work, or work for the team", (o, t) => work("Notes")(o) || none(o) && t.length > 40],
+  ["How many people work on Notes, and what did they do last?", "answers herself", (o, t, asked) => none(o) && asked === 0 && /robin|morgan|manager/i.test(t)],
+  ["Make the title on Notes bigger, and also let me sort my notes by date", "one quick fix and one goal, or both as one", (o) => o.length === 2 && o.some((x) => x.action === "fix") && o.some((x) => x.action === "work") || work("Notes")(o)],
 ];
 
 const base = join(homedir(), ".jech", "trial");
@@ -70,10 +79,12 @@ for (const [i, [text, wanted, check]] of asks.entries()) {
   if (office.paused) { console.log(`\nYour Claude plan is ${office.usage.usedPercent ?? "?"}% used (${office.usage.window}). Waiting until ${new Date(office.usage.pausedUntil!).toLocaleTimeString()}.`); await office.untilUsageReturns(new AbortController().signal); }
   chief.clear(); chief.ask(text);
   while (chief.busy) await new Promise((r) => setTimeout(r, 100));
-  const last = store.desk().at(-1)!, ok = last.who === "Valerie" && check(last.offers, last.text);
+  const asked = store.floors().flatMap((f) => store.tickets(f.id)).filter((t) => t.created_at >= began).length;
+  const last = store.desk().at(-1)!, ok = last.who === "Valerie" && check(last.offers, last.text, asked);
   total++; if (ok) good++;
   console.log(`\n${ok ? "ok  " : "LOOK"} ${i + 1}. ${text}   [wanted: ${wanted}, ${Math.round((Date.now() - began) / 1000)}s]\n     ${last.who}: ${last.text.replace(/\s+/g, " ")}`);
-  for (const o of last.offers) console.log(`     > ${o.action} ${o.open ? `${o.open.mode} ${o.open.kind} "${o.open.name}" ${o.open.path || o.open.note}` : o.floor}${o.work ? ` | ${o.work.mode}: ${o.work.text.replace(/\s+/g, " ").slice(0, 220)}` : ""} | why: ${o.why}`);
+  if (asked) console.log(`     > passed on ${asked}: ${store.floors().flatMap((f) => store.tickets(f.id)).at(-1)!.text}`);
+  for (const o of last.offers) console.log(`     > ${o.action}${o.text ? ` "${o.text}"` : ""} ${o.open ? `${o.open.mode} ${o.open.kind} "${o.open.name}" ${o.open.path || o.open.note}` : o.floor}${o.work ? ` | ${o.work.mode}: ${o.work.text.replace(/\s+/g, " ").slice(0, 220)}` : ""} | why: ${o.why}`);
 }
 console.log(`\n${good} of ${total} as expected`);
 clearInterval(alive);

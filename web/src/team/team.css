@@ -57,4 +57,5 @@
   .tm-gallery, .tm-first { grid-template-columns: minmax(0, 1fr); } .tm-offer { grid-template-columns: 64px minmax(0, 1fr); } .tm-offer .portrait.full { width: 64px; height: 92px; } .tm-offer .plus { height: 92px; }
   .tm-id .portrait.full { width: 96px; height: 138px; } .tm-past li { grid-template-columns: 48px minmax(0, 1fr); } .tm-past .tm-offerjob { grid-column: 1 / -1; }
   .tabs b { margin-left: 5px; padding-inline: 4px; }
+  .floorhead .tabs { flex-wrap: wrap; justify-content: flex-start; gap: 0 2px; } .floorhead .tabs a { padding: 8px 9px 7px; }
 }

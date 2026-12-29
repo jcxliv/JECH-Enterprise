@@ -19,6 +19,7 @@ export function GameRoom({ s }: { s: OpenState }) {
           <XpBar level={floor} pending={pending} label="Floor XP" />
           <p>{floor.xp} XP. {floor.to - floor.xp} more to level {floor.level + 1}.{pending > 0 && <span className="waiting"> {pending} XP counts once you merge the finished work.</span>}</p>
           <p className="rule">XP comes only from tasks that were checked, reviewed and merged into {main}: {plural(merged.tasks, "task")} in {plural(merged.goals, "goal")} so far. Undoing a goal takes its XP back.</p>
+          <p className="rule">Levels are for fun and make nobody better at the job. What the team really learned is in its <a href={link(s).reports("lessons")}>handbook</a>.</p>
         </div>
         <ul className="staff">{agents.map((a) => <li key={a.name}><Portrait name={a.name} /><div><strong>{a.name}</strong> <span className="lv">Lv {a.level}</span><XpBar level={a} label={`${a.name}'s XP`} /><small>{a.title}. {record[a.role](a.count)}.</small></div></li>)}</ul>
         {hired.length > 0 && <p className="rule">Hired specialists earn XP too. See their levels on the <a href={link(s).team}>Team page</a>.</p>}

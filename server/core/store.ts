@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { CREWS, everyone, newCrew, type Crew } from "./names.ts";
 import { checkValue, settingFor, type Value } from "./settings.ts";
 import { assertTransition } from "./tasks.ts";
-import type { Advice, ApprovalKind, ApprovalRow, DeskRow, Employee, EventRow, FloorRow, GoalRow, MissionRow, Mode, NewWork, Offer, PlannedTask, QueuedRow, TaskRow, TaskStatus } from "./types.ts";
+import type { Advice, ApprovalKind, ApprovalRow, DeskRow, Employee, EventRow, FloorRow, GoalRow, LessonRow, MissionRow, Mode, NewWork, Offer, PlannedTask, QueuedRow, TaskRow, TaskStatus, TicketRow } from "./types.ts";
 
 const schema = `
 CREATE TABLE IF NOT EXISTS floors (
@@ -124,6 +124,20 @@ const upgrades: ((db: DatabaseSync) => void)[] = [
     ALTER TABLE floors ADD COLUMN wants_tests INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE queue ADD COLUMN start_at INTEGER;
     ALTER TABLE missions ADD COLUMN waited_ms INTEGER NOT NULL DEFAULT 0;
+  `),
+  // Small changes and questions, and what a floor learned.
+  (db) => db.exec(`
+    CREATE TABLE tickets (
+      id INTEGER PRIMARY KEY, floor_id INTEGER NOT NULL REFERENCES floors(id), kind TEXT NOT NULL, text TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'waiting', worker TEXT NOT NULL DEFAULT '', session_id TEXT, attempts INTEGER NOT NULL DEFAULT 0,
+      feedback TEXT, result TEXT NOT NULL DEFAULT '', hold INTEGER NOT NULL DEFAULT 0, via TEXT NOT NULL DEFAULT 'desk',
+      merge_sha TEXT, undone INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, ended_at INTEGER);
+    CREATE INDEX tickets_by_floor ON tickets (floor_id, id);
+    CREATE TABLE lessons (
+      id INTEGER PRIMARY KEY, floor_id INTEGER NOT NULL REFERENCES floors(id), kind TEXT NOT NULL, text TEXT NOT NULL, why TEXT NOT NULL,
+      "by" TEXT NOT NULL, ref INTEGER, before TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'suggested', created_at INTEGER NOT NULL, decided_at INTEGER);
+    -- Trouble from before there were lessons is old news.
+    INSERT OR IGNORE INTO meta (key, value) SELECT 'lessons.seen.' || floor_id, max(id) FROM events GROUP BY floor_id;
   `),
 ];
 
@@ -352,6 +366,27 @@ export class Store {
     return this.all<any>("SELECT * FROM advice WHERE floor_id = ? ORDER BY id DESC LIMIT ?", floorId, limit).map((r) => ({ ...r, findings: JSON.parse(r.findings) }));
   }
 
+  // The quick desk
+  addTicket(floorId: number, kind: TicketRow["kind"], text: string, via: TicketRow["via"]): TicketRow {
+    return this.ticket(this.write("INSERT INTO tickets (floor_id, kind, text, via, created_at) VALUES (?,?,?,?,?)", floorId, kind, text, via, Date.now()));
+  }
+  ticket(id: number): TicketRow {
+    const row = this.one<TicketRow>("SELECT * FROM tickets WHERE id = ?", id);
+    if (!row) throw new Error("no such ticket");
+    return row;
+  }
+  /** Oldest first. */
+  tickets(floorId: number, limit = 1000): TicketRow[] { return this.all<TicketRow>("SELECT * FROM tickets WHERE floor_id = ? ORDER BY id DESC LIMIT ?", floorId, limit).reverse(); }
+  updateTicket(id: number, fields: Partial<Pick<TicketRow, "status" | "worker" | "session_id" | "attempts" | "feedback" | "result" | "hold" | "merge_sha" | "undone" | "ended_at">>): void { this.patch("tickets", id, fields); }
+
+  // Lessons
+  addLesson(l: Pick<LessonRow, "floor_id" | "kind" | "text" | "why" | "by"> & Partial<Pick<LessonRow, "ref" | "status">>): number {
+    return this.write('INSERT INTO lessons (floor_id, kind, text, why, "by", ref, status, created_at, decided_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      l.floor_id, l.kind, l.text, l.why, l.by, l.ref ?? null, l.status ?? "suggested", Date.now(), l.status === "kept" ? Date.now() : null);
+  }
+  lessons(floorId: number): LessonRow[] { return this.all("SELECT * FROM lessons WHERE floor_id = ? ORDER BY id", floorId); }
+  updateLesson(id: number, fields: Partial<Pick<LessonRow, "text" | "status" | "decided_at" | "before">>): void { this.patch("lessons", id, fields); }
+
   // Approvals
   addApproval(a: { floor_id: number; goal_id?: number | null; task_id?: number | null; kind: ApprovalKind; actor: string; payload: unknown }): number {
     return this.write("INSERT INTO approvals (floor_id, goal_id, task_id, kind, actor, payload, created_at) VALUES (?,?,?,?,?,?,?)",
@@ -380,6 +415,8 @@ export class Store {
   countEvents(floorId: number, type: string, since: number): number {
     return this.one<{ n: number }>("SELECT count(*) AS n FROM events WHERE floor_id = ? AND type = ? AND ts >= ?", floorId, type, since)!.n;
   }
+  /** Everything logged after one entry. */
+  eventsAfter(floorId: number, id: number): EventRow[] { return this.all("SELECT * FROM events WHERE floor_id = ? AND id > ? ORDER BY id", floorId, id); }
   eventsSince(floorId: number, since: number): EventRow[] { return this.all("SELECT * FROM events WHERE floor_id = ? AND ts > ? ORDER BY id", floorId, since); }
   events(floorId: number, limit = 300): EventRow[] {
     return this.all<EventRow>("SELECT * FROM events WHERE floor_id = ? ORDER BY id DESC LIMIT ?", floorId, limit).reverse();

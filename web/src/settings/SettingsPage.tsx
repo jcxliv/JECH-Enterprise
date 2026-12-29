@@ -150,7 +150,7 @@ function Checking({ s }: { s: OpenState }) {
   );
 }
 
-const fixed = (sealed: boolean) => ["Every change is reviewed before it counts, and tested wherever a project has tests.", "Nothing reaches your main branch unless you approve it.", `Everyone works in their own folder. ${sealed ? "Their commands run sealed off from the rest of your computer." : "Until socat is installed, every command asks you first."}`, "People who are hired cannot hire others, approve work or get more access."];
+const fixed = (sealed: boolean) => ["Every change is reviewed before it counts, and tested wherever a project has tests.", "Nothing reaches your main branch unless you asked for it. The team's work waits for your yes, and a quick fix only starts when you ask for one.", `Everyone works in their own folder. ${sealed ? "Their commands run sealed off from the rest of your computer." : "Until socat is installed, every command asks you first."}`, "People who are hired cannot hire others, approve work or get more access."];
 const Fixed = ({ sealed }: { sealed: boolean }) => (
   <section className="frame st-part st-fixed" aria-labelledby="fixed"><h3 id="fixed">What never changes</h3><p>These keep your projects safe. No setting can turn them off.</p><ul>{fixed(sealed).map((x) => <li key={x}><Icon kind="done" color="#7fe0a8" /> {x}</li>)}</ul></section>
 );

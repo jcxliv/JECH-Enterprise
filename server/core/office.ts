@@ -60,6 +60,8 @@ export class Office {
 
   join(id: number, floor: { wake(): void; say(type: string, text: string): void }): void { this.floors.set(id, floor); }
   leave(id: number): void { this.floors.delete(id); this.wakeFloors(); }
+  /** Something new waits on this floor. */
+  poke(id: number): void { this.floors.get(id)?.wake(); }
   close(): void {
     if (!this.closed) this.store.meta("office.alive", String(Date.now()));
     this.closed = true; clearTimeout(this.timer); clearInterval(this.pulse);

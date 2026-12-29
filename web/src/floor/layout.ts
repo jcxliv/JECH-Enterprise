@@ -39,6 +39,8 @@ export interface Layout extends Ground {
   /** Where hired people and visiting contractors spend a break. */
   free: Spot[]; visitors: Spot[];
   sign: { x: number; y: number; w: number };
+  /** The quick desk, with room for two interns behind it. */
+  counter: { x: number; y: number; w: number }; interns: Spot[];
   tray: { x: number; y: number }; beacon: { x: number; y: number }; shelf: { x: number; y: number }; battery: { x: number; y: number };
 }
 
@@ -89,9 +91,9 @@ const wide: Layout = {
     { id: "readlamp", x: 318, y: 207 }, { id: "armchair0", x: 340, y: 204 }, { id: "books", x: 354, y: 208 }, { id: "armchair1", x: 390, y: 204 }, { id: "armchair2", x: 440, y: 204 }, { id: "rack", x: 465, y: 311 },
     { id: "case", x: 392, y: 141 }, { id: "tank", x: 286, y: 188 }, { id: "cat", x: 262, y: 284 },
     { id: "cabinet1", x: 344, y: 278 }, { id: "cabinet2", x: 400, y: 278 }, { id: "seat", x: 348, y: 294 }, { id: "claw", x: 398, y: 312 }, { id: "beanbag", x: 346, y: 312 }, { id: "crates", x: 370, y: 304 },
-    { id: "garden", x: 60, y: 139 }, { id: "garden", x: 122, y: 139 }, { id: "garden", x: 262, y: 140 }, { id: "garden", x: 238, y: 190 }, { id: "tree", x: 418, y: 98 },
+    { id: "garden", x: 122, y: 139 }, { id: "garden", x: 262, y: 140 }, { id: "garden", x: 238, y: 190 }, { id: "tree", x: 418, y: 98 },
   ],
-  decor: [{ id: "poster0", x: 60, y: 118 }, { id: "poster1", x: 122, y: 118 }, { id: "clock", x: 266, y: 116 }, { id: "whiteboard", x: 194, y: 18 }],
+  decor: [{ id: "poster1", x: 122, y: 118 }, { id: "clock", x: 266, y: 116 }, { id: "whiteboard", x: 194, y: 18 }],
   lamps: [{ x: 48, y: 74, r: 62 }, { x: 194, y: 72, r: 84 }, { x: 332, y: 74, r: 62 }, { x: 434, y: 66, r: 54 }, { x: 80, y: 156, r: 74 }, { x: 210, y: 156, r: 80 }, { x: 350, y: 156, r: 76 }, { x: 446, y: 170, r: 60 }, { x: 318, y: 208, r: 70 }, { x: 118, y: 236, r: 84 }, { x: 262, y: 276, r: 72 }, { x: 40, y: 262, r: 60 }],
   rugs: [
     { x: 14, y: 42, w: 64, h: 52, color: "#8f3f45", trim: "#e0a857" }, { x: 306, y: 42, w: 56, h: 52, color: "#54407c", trim: "#b59ad6" },
@@ -99,6 +101,7 @@ const wide: Layout = {
     { x: 40, y: 245, w: 64, h: 46, color: "#5d6fa3", trim: "#b4c3e8" }, { x: 132, y: 245, w: 64, h: 46, color: "#5d6fa3", trim: "#b4c3e8" },
     { x: 206, y: 194, w: 112, h: 114, color: "#a9485a", trim: "#f0b48a" }, { x: 325, y: 186, w: 132, h: 34, color: "#3f7268", trim: "#a6d0b2" },
   ],
+  counter: { x: 60, y: 146, w: 42 }, interns: [at(51, 134, "behind", [94, 152], [94, 135]), low(at(71, 134, "behind", [94, 152], [94, 135]))],
   sign: { x: 208, y: 119, w: 84 }, tray: { x: 374, y: 90 }, beacon: { x: 374, y: 20 }, shelf: { x: 438, y: 70 }, battery: { x: 440, y: 290 },
 };
 
@@ -139,15 +142,16 @@ const tall: Layout = {
     { id: "bean0", x: 84, y: 384 }, { id: "bean1", x: 114, y: 384 }, { id: "bean2", x: 144, y: 384 }, { id: "bean3", x: 174, y: 384 },
     { id: "case", x: 214, y: 408 }, { id: "tank", x: 25, y: 402 }, { id: "cat", x: 168, y: 355 },
     { id: "cabinet1", x: 188, y: 462 }, { id: "cabinet2", x: 226, y: 462 }, { id: "seat", x: 191, y: 480 }, { id: "beanbag", x: 218, y: 493 }, { id: "crates", x: 207, y: 488 },
-    { id: "garden", x: 90, y: 497 }, { id: "garden", x: 112, y: 137 }, { id: "garden", x: 187, y: 138 },
+    { id: "garden", x: 90, y: 497 }, { id: "garden", x: 187, y: 138 },
   ],
-  decor: [{ id: "clock", x: 52, y: 111 }, { id: "poster1", x: 112, y: 113 }, { id: "whiteboard", x: 160, y: 18 }],
+  decor: [{ id: "clock", x: 52, y: 111 }, { id: "poster1", x: 159, y: 113 }, { id: "whiteboard", x: 160, y: 18 }],
   lamps: [{ x: 44, y: 70, r: 62 }, { x: 177, y: 70, r: 74 }, { x: 60, y: 150, r: 80 }, { x: 176, y: 150, r: 80 }, { x: 80, y: 250, r: 84 }, { x: 170, y: 250, r: 74 }, { x: 60, y: 330, r: 84 }, { x: 170, y: 340, r: 84 }, { x: 42, y: 466, r: 62 }, { x: 143, y: 466, r: 50 }],
   rugs: [
     { x: 11, y: 40, w: 62, h: 50, color: "#8f3f45", trim: "#e0a857" }, { x: 9, y: 446, w: 54, h: 46, color: "#54407c", trim: "#b59ad6" },
     { x: 7, y: 156, w: 44, h: 44, color: "#4f8a78", trim: "#a9d3a8" }, { x: 59, y: 156, w: 44, h: 44, color: "#c07a3e", trim: "#f0c778" }, { x: 111, y: 156, w: 44, h: 44, color: "#5d6fa3", trim: "#b4c3e8" }, { x: 163, y: 156, w: 44, h: 44, color: "#5d6fa3", trim: "#b4c3e8" },
     { x: 48, y: 236, w: 48, h: 34, color: "#3f7268", trim: "#a6d0b2" }, { x: 72, y: 300, w: 138, h: 104, color: "#a9485a", trim: "#f0b48a" },
   ],
+  counter: { x: 112, y: 137, w: 32 }, interns: [at(105, 126, "behind", [84, 140], [84, 127]), low(at(120, 126, "behind", [84, 140], [84, 127]))],
   sign: { x: 200, y: 113, w: 64 }, tray: { x: 95, y: 476 }, beacon: { x: 99, y: 429 }, shelf: { x: 143, y: 485 }, battery: { x: 24, y: 264 },
 };
 export const layouts = { wide, tall };

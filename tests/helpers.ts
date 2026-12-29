@@ -76,8 +76,8 @@ export async function setup(t: TestContext, script: Script, over: Partial<FloorD
   return ctx;
 }
 
-/** Takes away what round 4 added to the database, to test upgrades from before it. */
-export const beforeKinds = ["kind", "kind_note", "checks", "work_branch", "wants_tests"].map((c) => `ALTER TABLE floors DROP COLUMN ${c};`).join(" ") + " ALTER TABLE missions DROP COLUMN waited_ms;";
+/** Takes away what rounds 4 and 5 added to the database, to test upgrades from before it. */
+export const beforeKinds = ["kind", "kind_note", "checks", "work_branch", "wants_tests"].map((c) => `ALTER TABLE floors DROP COLUMN ${c};`).join(" ") + " ALTER TABLE missions DROP COLUMN waited_ms; DROP TABLE tickets; DROP TABLE lessons;";
 
 export async function until<T>(what: string, get: () => T | undefined | false | null, ms = 20_000): Promise<T> {
   const start = Date.now();

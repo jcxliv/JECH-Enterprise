@@ -160,6 +160,15 @@ export const tray = (n: number): Thing => make(30, 38, 15, 36, (p) => {
   for (let i = 0; i < Math.min(n, 6); i++) p.box(-6 + (i % 2), -16 - i * 2, 12, 2, i % 2 ? "#e2d6c2" : "#fffaf0");
   if (n) p.box(-3, -17 - Math.min(n, 6) * 2 + 2, 5, 1, "#d8503f");
 });
+/** The quick desk: a small counter with a bell, and a slip for every open ticket. */
+export const counter = (n: number, w: number): Thing => make(w + 8, 42, w / 2 + 4, 40, (p) => {
+  const c = "#2f7f86", x = -w / 2;
+  p.slab(x, -17, w, 6, 11, c).box(x - 1, -18, w + 2, 2, light(c, 0.35)).box(x, -10, w, 1, "#e0a857").box(x + 3, -8, w - 6, 5, dark(c, 0.45)).box(x + 3, -8, w - 6, 1, dark(c, 0.65));
+  p.box(x + 4, -16, 6, 1, "#5a3a20").box(x + 5, -19, 4, 3, "#ffd45c").box(x + 6, -20, 2, 1, "#ffe9a0");
+  p.box(x + w - 16, -15, 13, 2, "#5c5885").box(x + w - 16, -15, 13, 1, "#8480b0");
+  for (let i = 0; i < Math.min(n, 6); i++) p.box(x + w - 15 + (i % 2), -17 - i * 2, 11, 2, i % 2 ? "#e2d6c2" : "#fffaf0");
+  if (n) p.box(x + w - 13, -17 - Math.min(n, 6) * 2 + 2, 4, 1, "#d8503f");
+});
 export const beacon = (on: boolean): Thing => make(20, 20, 10, 10, (p) => p.blob(-7, 3, 14, 4, "#5c5885").box(-6, 3, 12, 1, "#8480b0").box(-4, -5, 8, 8, on ? "#ff8a2c" : "#75688a").box(-3, -6, 6, 1, on ? "#ffb45c" : "#8d809f").box(-3, -4, 2, 5, on ? "#fff0c8" : "#a89ab2").box(2, -4, 1, 6, on ? "#e0641c" : "#5f5474"));
 /** Light from a monitor, seen from behind: along its edge, on its badge and on the desk. */
 export const screenLight = (color: string): Thing => make(54, 34, 27, 32, (p) => p.box(5, -26, 18, 1, light(color, 0.4)).box(4, -25, 1, 13, color).box(23, -25, 1, 13, color).box(12, -21, 4, 4, color).box(12, -21, 2, 1, light(color, 0.6)).box(5, -12, 7, 1, light(color, 0.3)).box(16, -12, 7, 1, light(color, 0.3)), false);

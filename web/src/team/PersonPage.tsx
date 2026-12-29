@@ -20,9 +20,20 @@ const coreJobs: Record<string, (name: string) => string> = {
 
 export function PersonPage({ s, name, say }: { s: OpenState; name: string; say: (text: string) => void }) {
   const core = coreTeam(s).find((p) => p.name === name), e = s.staff.find((x) => x.name === name);
-  if (core) return <Page p={core} s={s}><section className="frame"><h2>What {name} does</h2><p>{coreJobs[core.role]!(name)}</p><p className="tm-soft">{name} is part of the core team that every floor has, so this job cannot be changed.</p></section></Page>;
+  if (core) return <Page p={core} s={s}><section className="frame"><h2>What {name} does</h2><p>{coreJobs[core.role]!(name)}</p><p className="tm-soft">{name} is part of the core team that every floor has, so this job cannot be changed.</p></section><Learned s={s} name={name} /></Page>;
   if (!e) return <section className="frame tm-top"><a className="tm-back" href={link(s).team}>Back to the team</a><h2 tabIndex={-1}>{name} does not work here</h2><p>They may have left. Their past work is still in the history, under their name.</p></section>;
   return e.kind === "contract" ? <Contractor s={s} e={e} say={say} /> : <Employee s={s} e={e} say={say} />;
+}
+
+/** The core team shares what it learned: everyone reads the floor's handbook before every task. */
+function Learned({ s, name }: { s: OpenState; name: string }) {
+  const kept = s.lessons.filter((l) => l.kind === "lesson" && l.status === "kept"), ideas = s.lessons.filter((l) => l.status === "suggested").length, to = link(s).reports("lessons");
+  return (
+    <section className="frame"><h2>What {name} has learned</h2>
+      {kept.length ? <><p>{name} reads this floor's handbook before every task, like the rest of the team:</p><ul className="rp-kept">{kept.map((l) => <li key={l.id}>{l.text}</li>)}</ul></> : <p>Nothing yet. After a goal where something went wrong, {s.floor.crew.manager} suggests what to remember, and you decide what counts.</p>}
+      <p><a href={to}>{ideas ? `Decide about ${ideas === 1 ? "one suggestion" : `${ideas} suggestions`}` : "Open the handbook"}</a></p>
+      <p className="tm-soft">The level is for fun. It shows how much merged work {name} was part of, and does not make anyone better at the job.</p></section>
+  );
 }
 
 function Page({ p, s, side, children }: { p: Someone; s: OpenState; side?: ReactNode; children: ReactNode }) {

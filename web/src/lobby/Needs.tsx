@@ -14,11 +14,14 @@ function gist(a: Need): string {
   const p = a.payload;
   if (a.kind === "merge") return p.mission ? firstLine(p.report ?? "", 90) : `Finished, ${{ tests: "tested and reviewed", review: "reviewed, but not tested", sources: "with every source checked" }[(p.checked ?? "tests") as "tests"]}. You decide whether it goes in.`;
   if (a.kind === "brief") return "Correct it and approve it.";
+  if (a.kind === "quick" || a.kind === "handover") return firstLine(p.text ?? "", 90);
   if (a.kind === "task") return firstLine(p.summary ?? "", 90);
   return firstLine(String((p.tool === "Bash" ? p.input.command : "") || p.summary || p.found || p.question || p.why || p.reason || ""), 90);
 }
 function thanks(a: Need, ok: boolean, text: string): string {
   const on = a.floorName;
+  if (a.kind === "handover") return ok ? `Given to the team on ${on} as a goal.` : `Left as it is on ${on}.`;
+  if (a.kind === "quick" && !(!ok && text)) return ok ? `Merged. The fix is now part of ${on}.` : `Dropped. Nothing changed on ${on}.`;
   if (!ok) return text ? `Sent back to ${a.actor} on ${on}.` : `Answered. ${on} goes on.`;
   return a.kind === "merge" ? `Merged. The work is now part of ${on}.` : a.kind === "plan" ? `Plan approved. The team on ${on} can start.` : a.kind === "more" ? `Added to the plan. ${on} goes on.` : a.kind === "brief" ? `Saved as the brief of ${on}.` : `Sent to ${a.actor} on ${on}.`;
 }
@@ -33,7 +36,7 @@ export function Needs({ s }: { s: LobbyState }) {
   const answered = (a: Need) => (ok: boolean, text: string, note = "") => {
     // With a note, something else happened first, so nothing is merged yet.
     setSaid(note ? { text: `${a.floorName}: ${note}`, news: true } : { text: thanks(a, ok, text), news: false }); setOpen(null);
-    if (ok && !note && a.kind === "merge") play("merged");
+    if (ok && !note && (a.kind === "merge" || a.kind === "quick")) play("merged");
     // A long card just folded, so go back to where the confirmation is.
     if (box.current!.getBoundingClientRect().top < 0) box.current!.scrollIntoView({ block: "start" });
   };

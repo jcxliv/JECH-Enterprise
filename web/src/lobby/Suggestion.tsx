@@ -24,7 +24,7 @@ function Suggestion({ s, deskId, o, tell, alone, skip }: Pick<CardProps, "s" | "
   const answer = (body: object) => run(async () => { answeredAt = Date.now(); const r = await post(`desk/${deskId}/offers/${o.id}`, body); if (r.note && r.floor) leave(`note:${r.floor}`, r.note); answeredAt = Date.now(); });
   const agree = async (lacks: string, body: object) => { setAsked(!!lacks); return !lacks && await answer({ ok: true, ...body }); };
   const card: CardProps = { s, o, answer, agree, asked, busy, problem, alone, skip, tell: (r) => tell(o.id, r) };
-  return !open ? <Answered s={s} o={o} /> : o.action === "work" ? <WorkCard {...card} /> : o.action === "open" ? <OpenCard {...card} /> : <MoveCard {...card} />;
+  return !open ? <Answered s={s} o={o} /> : o.action === "work" ? <WorkCard {...card} /> : o.action === "open" ? <OpenCard {...card} /> : o.action === "fix" ? <FixCard {...card} /> : <MoveCard {...card} />;
 }
 
 export const No = ({ busy, answer, children = "No, thanks" }: Pick<CardProps, "busy" | "answer"> & { children?: string }) => <button type="button" disabled={busy} onClick={() => answer({ ok: false })}>{children}</button>;
@@ -36,9 +36,9 @@ function Answered({ s, o }: { s: LobbyState; o: Offer }) {
   // The button that was pressed went away with its card, so the keyboard goes on from the answer.
   useEffect(() => { if (Date.now() - answeredAt < 3000 && document.activeElement === document.body) ref.current?.focus({ preventScroll: true }); }, []);
   const f = s.building.find((x) => x.id === o.floorId), name = f?.name ?? o.floor, line = f?.queue ?? 0, planned = (o.work?.start_at ?? 0) > Date.now() ? o.work!.start_at! : 0;
-  const what = o.action === "work" ? firstLine(o.work!.text, 90) : o.action === "open" ? `Open ${o.open!.name}` : o.action === "reopen" ? "Open it again" : "Close it";
+  const what = o.action === "fix" ? firstLine(o.text ?? "", 90) : o.action === "work" ? firstLine(o.work!.text, 90) : o.action === "open" ? `Open ${o.open!.name}` : o.action === "reopen" ? "Open it again" : "Close it";
   const said = {
-    started: <><b>Started.</b> {f?.crew.manager ?? "The team"} makes a plan first. It appears under Needs you if you want to see plans.</>,
+    started: o.action === "fix" ? <><b>At the quick desk.</b> An intern takes it. You hear from Valerie when it is done.</> : <><b>Started.</b> {f?.crew.manager ?? "The team"} makes a plan first. It appears under Needs you if you want to see plans.</>,
     queued: planned ? <><b>Planned.</b> It starts {atTime(planned)}.</> : <><b>Waiting in line.</b> It starts by itself when {name} is done with the work before it{line > 1 ? `, after ${count(line - 1, "other thing")}` : ""}.</>,
     opened: o.action === "reopen" ? <><b>{name} is open again,</b> with its history and its people.</> : <><b>{name} is open.</b> {o.work?.text ? "The team is planning its first goal." : "It is ready for its first goal."}</>,
     closed: <><b>{name} is closed.</b> The project and its history are kept. You find it under Closed projects.</>,
@@ -48,6 +48,23 @@ function Answered({ s, o }: { s: LobbyState; o: Offer }) {
       <header><span className="on">{name}</span><strong>{what}</strong></header>
       {o.status === "declined" ? <p>You said no to this.</p>
         : <p role="status">{planned ? <Emblem id="moon" zoom={1.5} /> : <Icon kind={o.result === "queued" ? "turn" : "done"} color={o.result === "queued" ? "#ffcb5c" : "#7fe0a8"} />} <span>{o.result ? said[o.result] : <>You gave this to {name}.</>} {f && <a href={at(f.id).home}>Go to {f.name}</a>}</span></p>}
+    </article>
+  );
+}
+
+/** A small change for a floor's quick desk. */
+function FixCard({ s, o, answer, agree, asked, busy, problem, tell }: CardProps) {
+  const f = s.building.find((x) => x.id === o.floorId), [d, set] = useForm(`offer:${o.id}`, { text: o.text ?? "" }), lacks = !f ? `${o.floor} is closed. Open it again to use this suggestion.` : !d.text.trim() ? "Say what should change." : "";
+  const yes = () => agree(lacks, { text: d.text });
+  useEffect(() => tell({ yes, night: null }));
+  return (
+    <article className="card lb-offer" style={paper(o.floorId)}>
+      <header><Emblem id="bell" /><div><span className="on">{f?.name ?? o.floor}</span><h3>A quick fix</h3></div></header>
+      {o.why && <p>{o.why}</p>}
+      <label>What should change<textarea rows={3} maxLength={2000} value={d.text} onChange={(e) => set({ text: e.target.value })} /></label>
+      <p className="for">An intern makes it and it is tested and reviewed, next to whatever the team is doing. {s.settings.company["quick.merge"] === "ask" ? "Then you decide whether it goes in." : "Then it goes into the project by itself, and you can undo it."}</p>
+      {asked && lacks && <Lacks text={lacks} />}{problem}
+      <div className="buttons"><button className="main" disabled={busy} onClick={yes}>Yes, fix it</button><No busy={busy} answer={answer} /></div>
     </article>
   );
 }

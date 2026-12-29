@@ -31,6 +31,7 @@ export class Seats {
   for(a: AgentState): Spot {
     const l = this.layout, post = this.postOf(a.name);
     if (a.activity === "meeting") { const seat = post === "Morgan" ? l.table.Morgan : this.take(a.name, post === "Sam" ? [...this.table].reverse() : this.table); if (seat) return seat; }
+    if (a.hired === "intern") return this.take(a.name, l.interns) ?? this.spare;
     if (post) return (onBreak(a) ? l.sofa[post] : undefined) ?? l.desks[post]!;
     // Investigators often come together, and read side by side in the visitors' chairs.
     const place = onBreak(a) || isScout(a) ? undefined : this.take(a.name, a.role === "adviser" ? [l.reading] : l.spare);

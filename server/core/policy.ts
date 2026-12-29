@@ -27,6 +27,9 @@ export function publicPage(address: string): boolean {
     && host.includes(".") && !/^[\d.]+$/.test(host) && !host.includes("[") && !/(^|\.)(localhost|local|internal|lan|home|test|invalid|onion|arpa)$/.test(host);
 }
 
+/** A command that carries a whole script inside it, usually to edit files. */
+export const writesByScript = (command: string): boolean => /<<-?\s*(['"]?)\w+\1/.test(command);
+
 /**
  * Decides requests that Claude Code did not already allow. Commands that run
  * inside its sandbox never get here; everything else is refused or shown to

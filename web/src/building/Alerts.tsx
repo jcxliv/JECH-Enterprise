@@ -30,10 +30,10 @@ export function Alerts({ s }: { s: State }) {
     floor.current = { id: here, was: next };
     if (!was) return;
     const fresh = new Set(s.events.filter((e) => e.id > was.event).map((e) => e.type));
-    if (fresh.has("merged")) play("merged"); else if (next.asks > was.asks) play("needs you"); else if (fresh.has("finished")) play("finished");
+    if (fresh.has("merged")) play("merged"); else if (next.asks > was.asks) play("needs you"); else if (fresh.has("finished") || fresh.has("fixed")) play("finished");
     if (fresh.has("merged") && next.xp > was.xp) {
-      const opened = rewards.filter((r) => r.level > was.level && r.level <= next.level).map((r) => `${r.name}. ${r.about}`);
-      setNote({ title: next.level > was.level ? `${s.floor.name} is now level ${next.level}` : `Merged into ${s.floor.main_branch}`, text: [`The team earned ${next.xp - was.xp} XP.`, opened.length ? `New on the floor: ${opened.join(" ")}` : ""].filter(Boolean).join(" ") });
+      const learned = s.lessons.filter((l) => l.kind === "lesson" && l.status === "kept").length, opened = rewards.filter((r) => r.level > was.level && r.level <= next.level).map((r) => `${r.name}. ${r.about}`);
+      setNote({ title: next.level > was.level ? `${s.floor.name} is now level ${next.level}` : `Merged into ${s.floor.main_branch}`, text: [`The team earned ${next.xp - was.xp} XP.`, opened.length ? `New on the floor: ${opened.join(" ")}` : "", next.level > was.level && learned ? `Its handbook holds ${learned} ${learned === 1 ? "lesson" : "lessons"} by now.` : ""].filter(Boolean).join(" ") });
     }
   }, [s]);
   // A note about one floor makes no sense on arrival at another.

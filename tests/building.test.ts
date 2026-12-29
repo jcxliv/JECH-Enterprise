@@ -405,7 +405,7 @@ test("Valerie suggests and never starts anything, and the owner can change what 
   } }));
   await post("desk", { text: "I want subtraction" });
   const desk = await when("her answer", (s) => !s.chiefBusy && s.desk.length === 2 && s.desk), offer = desk[1].offers[0];
-  assert.deepEqual([options.tools, options.allowedTools], [[], ["look_at_floor", "suggest_work", "suggest_floor", "find_folder", "suggest_reopen", "suggest_close"].map((n) => `mcp__jech__${n}`)]);
+  assert.deepEqual([options.tools, options.allowedTools], [[], ["look_at_floor", "suggest_work", "suggest_fix", "ask_floor", "suggest_floor", "find_folder", "suggest_reopen", "suggest_close"].map((n) => `mcp__jech__${n}`)]);
   assert.match(prompt, /Floor "Sample", run by Morgan\.[\s\S]*Free\.[\s\S]*I want subtraction/);
   assert.equal(replies[1].error, true); assert.equal(replies[2].error, true, "she has no floor's tools"); assert.equal(JSON.parse(replies[3].text).behavior, "deny");
   assert.equal(offer.work.mode, "milestone", "Autopilot is only for missions");

@@ -3,7 +3,7 @@ import type { Store } from "../core/store.ts";
 import type { GoalRow, Role, TaskRow } from "../core/types.ts";
 import type { Level, Person, Progress, Reward, Trophy } from "./types.ts";
 
-export const XP = { task: 20, firstTry: 5, review: 10, goal: 30, advice: 10 } as const;
+export const XP = { task: 20, firstTry: 5, review: 10, goal: 30, advice: 10, quick: 5 } as const;
 /** Level 2 takes this much, and each level after takes one step more than the last. */
 export const STEP = { floor: 100, agent: 40 } as const;
 
@@ -101,6 +101,8 @@ function floorProgress(store: Store, floorId: number): Progress {
   const { crew } = store.floor(floorId);
   const agents = [[crew.manager, "manager"], ...crew.builders.map((b) => [b, "builder"]), [crew.reviewer, "reviewer"]] as [string, Exclude<Role, "adviser">][];
   const all = merged.flatMap(earned), tasks = count(merged);
+  // Interns come and go, so what a quick fix earns goes to the floor.
+  for (const t of store.tickets(floorId)) if (t.kind === "fix" && t.status === "done" && t.merge_sha && !t.undone) all.push([null, XP.quick]);
   return {
     people: people(store),
     floor: levelFor(all.reduce((n, [, xp]) => n + xp, 0), STEP.floor), pending, rewards, merged: { goals: merged.length, tasks },

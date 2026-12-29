@@ -10,6 +10,7 @@ import { useLooks } from "../game/looks.ts";
 import { at, settingsAt } from "../place.ts";
 import { useWide } from "../project/data.ts";
 import { atTime, count, firstLine, names } from "../project/words.ts";
+import { quickToday } from "../quick/QuickDesk.tsx";
 import { useAction } from "../ui/useAction.tsx";
 import { cutaway, SLICE, type Slice } from "./cutaway.ts";
 import { talk } from "./Valerie.tsx";
@@ -71,7 +72,8 @@ function Storey({ s, f, at: i, arranging, w, hour }: { s: LobbyState; f: Slice; 
       <span className="name"><strong>{f.name}</strong><span className="lv">Lv {f.level}</span>{f.needs > 0 && <b className="needs">{needsWords(f.needs)}</b>}</span>
       <span className="kindline"><KindTag kind={f.kind} />{checks && <i>{checks}</i>}{others.length > 0 && <span className="kin">{isDepartment(f) && kin[0]!.id !== f.id ? `for ${kin[0]!.name}` : `with ${names(others.map((x) => x.name))}`}</span>}<span className="path" title={f.shown}>{tail(f.shown)}</span></span>
       <span className="state"><span>{f.problem || (f.startsAt && f.state === "free" ? "" : stateWords(f, s.office))}{line > 0 && <em>, {line} more in line</em>}{f.startsAt && !f.problem && <span className="later"><Emblem id="moon" zoom={1.5} /> {f.state === "free" ? "Starts" : "More starts"} {atTime(f.startsAt)}</span>}</span>{total > 0 && <progress max={total} value={done} aria-label={`${done} of ${count(total, "task")} done`} />}</span>
-      {f.doing ? <span className="doing">{firstLine(f.doing, 110)}</span> : !f.problem && !f.paused && !f.startsAt && <span className="doing is-free">Ready for a goal. {f.crew.manager} runs this floor.</span>}
+      {f.doing ? <span className="doing">{f.milestone ? <b>Milestone {f.milestone}: </b> : ""}{firstLine(f.doing, 110)}</span> : !f.problem && !f.paused && !f.startsAt && <span className="doing is-free">Ready for a goal. {f.crew.manager} runs this floor.</span>}
+      {quickToday(f) && <span className="quick">{quickToday(f)}</span>}
       {people && <span className="people" title={people}>{people}</span>}
     </span>
   </>;

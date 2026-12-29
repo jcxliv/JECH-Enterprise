@@ -25,6 +25,7 @@ export function Changes({ s, data, open, go, reload }: { s: OpenState; data: Ove
   );
   return (
     <section aria-label="What changed">
+      {s.tickets.some((t) => t.merge_sha) && <p className="pr-soft pr-quick">These are the team's goals and missions. Quick fixes are under <a href={at(s.floor.id).reports("small")}>Reports, Small changes</a>.</p>}
       <ol className="pr-line">{all.slice(0, need).map((c) => <Entry key={c.id} c={c} s={s} open={open === c.id} go={go} reload={reload} />)}</ol>
       {all.length > need && <button onClick={() => setShown(need + PAGE)}>Show older changes</button>}
     </section>

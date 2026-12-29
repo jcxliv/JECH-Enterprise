@@ -44,7 +44,9 @@ export type GoalStatus =
 export type Mode = "supervised" | "milestone" | "autopilot";
 export type MissionStatus = "running" | "wrapping" | "awaiting_merge" | "complete" | "stopped";
 
-export type ApprovalKind = "plan" | "task" | "hire" | "more" | "brief" | "command" | "question" | "blocked" | "merge";
+export type ApprovalKind = "plan" | "task" | "hire" | "more" | "brief" | "command" | "question" | "blocked" | "merge"
+  /** From the quick desk: a small change to merge, and one that turned out too big. */
+  | "quick" | "handover";
 
 export interface FloorRow {
   id: number; name: string; repo: string; main_branch: string;
@@ -90,6 +92,31 @@ export interface TaskRow {
   /** The specialist this was given to, and the advisers who look at it before the reviewer. */
   assignee: string | null; check_with: string[];
 }
+/** Something small brought to a floor's quick desk: a change, or a question about the project. */
+export interface TicketRow {
+  id: number; floor_id: number; kind: "fix" | "question"; text: string;
+  /** "ready" and "too_big" wait for the owner. "handed" went to the team as a goal. */
+  status: "waiting" | "working" | "checking" | "ready" | "too_big" | "done" | "handed" | "dropped";
+  /** The intern who has it. */
+  worker: string; session_id: string | null; attempts: number; feedback: string | null;
+  /** The answer, or what was changed. */
+  result: string;
+  /** 1 when the owner wants to merge this one themselves. */
+  hold: number;
+  /** Who brought it: the owner at the desk, or Valerie for them. */
+  via: "desk" | "chief";
+  /** The merge commit on main. Empty when nothing had to change. */
+  merge_sha: string | null; undone: number; created_at: number; ended_at: number | null;
+}
+/** Something the team suggests to remember. It counts only after the owner keeps it. */
+export interface LessonRow {
+  id: number; floor_id: number;
+  /** "lesson" goes into the floor's handbook, "remove" takes one out, "job" rewrites a specialist's job description. */
+  kind: "lesson" | "remove" | "job"; text: string; why: string; by: string;
+  /** The lesson to remove, or the employee whose job it is. */
+  ref: number | null; /** For a job: the description it replaced. */ before: string;
+  status: "suggested" | "kept" | "dropped"; created_at: number; decided_at: number | null;
+}
 /** Work waiting for a floor to be free. */
 export interface QueuedRow {
   id: number; floor_id: number; kind: "goal" | "mission"; text: string; finish: string; mode: Mode;
@@ -103,7 +130,7 @@ export type NewWork = Omit<QueuedRow, "id" | "floor_id" | "created_at" | "start_
 export interface Offer {
   id: number; status: "open" | "accepted" | "declined"; /** What happened when the owner agreed. */ result?: "started" | "queued" | "opened" | "closed";
   /** Work for a floor, a new floor, or opening and closing one that exists. */
-  action: "work" | "open" | "reopen" | "close";
+  action: "work" | "open" | "reopen" | "close" | "fix"; /** For a quick fix: what should change. */ text?: string;
   /** 0 while the floor does not exist yet. */
   floorId: number; floor: string; why: string;
   /** For a new floor this is its first goal, if there is one. */
@@ -133,7 +160,7 @@ export type Activity =
 export interface AgentState {
   name: string; role: Role; activity: Activity; detail: string; taskId: number | null;
   /** For hired people. */
-  title?: string; hired?: "full" | "contract";
+  title?: string; hired?: "full" | "contract" | "intern";
 }
 export interface UsageState {
   status: string; window?: string; usedPercent?: number; resetsAt?: number; pausedUntil?: number;
@@ -148,9 +175,11 @@ export interface FloorCard {
   id: number; name: string; repo: string; /** The folder as the owner knows it. */ shown: string; level: number; crew: Crew; paused: boolean; problem: string;
   kind: string; checks: Checks; /** Whether tests check its work already. */ tested: boolean;
   /** What it is doing, in a few words, and the goal or mission itself. */
-  state: "free" | "planning" | "working" | "waiting" | "paused" | "problem"; doing: string;
+  state: "free" | "planning" | "working" | "waiting" | "paused" | "problem"; doing: string; /** Which milestone a mission is at, or 0. */ milestone: number;
   tasks: { done: number; total: number }; people: { name: string; role: Role; activity: Activity; detail: string }[];
   needs: number; queue: number;
+  /** The quick desk: what is open now, and how many fixes were merged today. */
+  quick: { open: number; today: number };
   /** When the next planned work starts. */
   startsAt: number | null;
 }

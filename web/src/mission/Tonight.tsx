@@ -46,7 +46,7 @@ export function Bedtime({ autopilot, later }: { /** Whether nobody has to answer
           : night.awake ? item("ok", "This app keeps the computer awake while a team has work.")
           : item("do", <>This computer goes to sleep after {count(sleep, "minute")}, and the work would stop. <a href={settingsAt(0, "computer.awake")}>Let the app keep it awake</a></>)}
         {item("do", <><b>Leave the app's terminal window open</b>, and on a laptop the lid too.</>)}
-        {autopilot ? item("ok", "Main does not change overnight. Everything waits for your yes in the morning.")
+        {autopilot ? item("ok", "The mission does not touch main. Everything it builds waits for your yes in the morning.")
           : item("do", <>The team makes a plan and then <b>waits for your approval</b>. If it should go on without you, choose Autopilot.</>)}
         {item("know", <>If your Claude plan runs out, the team waits for the reset and carries on by itself. Waiting costs a mission none of its time.</>)}
         {later && item("know", "You can still take it out of the line before it starts.")}

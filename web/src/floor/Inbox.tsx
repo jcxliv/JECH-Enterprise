@@ -10,6 +10,7 @@ import { valueOf } from "../settings/value.ts";
 import { AdviceNotes } from "../team/Advice.tsx";
 import { BriefDraft } from "../team/Brief.tsx";
 import { aJob, crewOf, withJob } from "../team/who.ts";
+import { QuickCard } from "../quick/Cards.tsx";
 import { useAction } from "../ui/useAction.tsx";
 import { SeePages } from "../ui/SeePages.tsx";
 import { useDraft } from "../ui/useDraft.ts";
@@ -59,6 +60,8 @@ export function headline(a: ApprovalRow): string {
     case "question": return `${a.actor} asks`;
     case "blocked": return p.planning ? "Planning got stuck" : `${a.actor} is stuck${p.attempts ? ` after ${p.attempts} tries` : ""}`;
     case "task": return "Finished task to check";
+    case "quick": return "Quick fix ready to merge";
+    case "handover": return "Bigger than a quick fix";
     case "merge": return p.mission ? "Mission report" : "Ready to merge";
   }
 }
@@ -107,6 +110,7 @@ export function ApprovalCard({ a, s, showDiff, showTask, done }: { a: ApprovalRo
   </section>;
   const one = contractors.length === 1;
 
+  if (a.kind === "quick" || a.kind === "handover") return <QuickCard a={a} s={s} busy={busy} problem={problem} answer={answer} />;
   if (a.kind === "plan") return card(<>
     <p>{p.summary}</p>
     {p.staffing && <p className="staffing"><b>Who does it:</b> {p.staffing}</p>}

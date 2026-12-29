@@ -8,7 +8,8 @@ import { Repo } from "./git.ts";
 import { sourceProblem } from "./kinds.ts";
 import { Stopped, type Office } from "./office.ts";
 import { alreadyListed, installFor } from "./packages.ts";
-import { decide } from "./policy.ts";
+import { decide, writesByScript } from "./policy.ts";
+import { QuickDesk, type Scope, type TicketRun } from "./quick.ts";
 import * as roles from "./roles.ts";
 import { runTurn, URGENCY, UsageLimit, type Running } from "./runner.ts";
 import { toolFolders, type CommandRunner } from "./sandbox.ts";
@@ -16,13 +17,16 @@ import { checkJob, contractorName } from "./staff.ts";
 import type { Store } from "./store.ts";
 import { validatePlan } from "./tasks.ts";
 import type { PlannedTask } from "./types.ts";
-import type { Activity, Advice, AdviceTrigger, AgentState, ApprovalRow, Employee, Finding, FloorRow, GoalRow, MissionRow, Mode, NewWork, QueuedRow, Role, TaskRow, UsageState } from "./types.ts";
+import type { Activity, Advice, AdviceTrigger, AgentState, ApprovalRow, Employee, Finding, FloorRow, GoalRow, LessonRow, MissionRow, Mode, NewWork, QueuedRow, Role, TaskRow, TicketRow, UsageState } from "./types.ts";
 
 const MAX_NOTES = 2500;
 /** How often to look for Claude again after losing the connection. With growing pauses this covers a night. */
 const OFFLINE_TRIES = 60;
 /** How often a builder may look at the page during one task. */
 const LOOKS = 4;
+/** Lessons in a floor's handbook. Everyone reads all of them before every task, so it stays short. */
+const MAX_LESSONS = 15;
+const LESSON_LENGTH = 240;
 /** Tasks that bring in what others merged into the project. */
 const WITH_MAIN = "with-main-";
 /** How long Autopilot waits for a reply to a question asked while the mission is being set up. */
@@ -33,8 +37,10 @@ export interface Caller extends Running {
   floor: Floor; role: Role; name: string; folder: string; taskId: number | null;
   /** Null for work outside a goal, such as advice the owner asked for. */
   goalId: number | null;
+  /** Set for interns: the ticket they work on. */
+  ticketId: number | null;
   /** Set by the tools during a run. */
-  outcome: { finished?: string; reported?: string; review?: { approved: boolean; notes: string }; planned?: boolean;
+  outcome: { finished?: string; reported?: string; unchanged?: boolean; tooBig?: { why: string; goal: string }; lessons?: number; review?: { approved: boolean; notes: string }; planned?: boolean;
     advice?: { summary: string; findings: Finding[] }; help?: Help; brief?: string; learned?: string;
     /** Work a builder found that the goal still needs. */
     remaining?: string; more?: { count: number; staffing: string; contractors: Contract[] } };
@@ -55,11 +61,21 @@ export interface FloorDeps {
 export interface Seen { page: string; size: Picture["size"]; before: string | null; after: string }
 
 interface Contract { title: string; brief: string; why: string }
-/** An extra power the manager has during one turn: handing over a failing task, or adding tasks. */
-type Extra = "help" | "more" | null;
+/** An extra power the manager has during one turn: handing over a failing task, adding tasks, or suggesting lessons. */
+type Extra = "help" | "more" | "lessons" | null;
+/** Who does a turn. Interns bring their own signal and agents, see quick.ts. */
+interface Who { role: Role; name: string; folder: string; taskId: number | null; goalId: number | null; ticketId?: number; scope?: Scope }
 type Help = { to: string } | { contractor: Contract };
 type Named = { name: string; title: string; advice: Advice };
+/** Cards from the quick desk, which has nothing to do with the current goal. */
+const DESK: ApprovalRow["kind"][] = ["quick", "handover"];
 
+const lessonText = (raw: string): string => {
+  const text = raw.replace(/\s+/g, " ").trim();
+  if (text.length < 10) throw new Error("write the lesson as one full sentence");
+  if (text.length > LESSON_LENGTH) throw new Error(`keep a lesson under ${LESSON_LENGTH} letters`);
+  return text;
+};
 const checkBrief = (text: string) => { if (text.trim().length > 4000) throw new Error("keep the project brief under 4000 letters"); };
 
 const describe = (tool: string, input: any): { activity: Activity; detail: string } => {
@@ -117,11 +133,13 @@ export class Floor {
   private growing = 0;
   private starting = false;
   private closing = false;
+  readonly quick: QuickDesk;
   private advancing = false;
   private finishRefusals = 0;
 
   private constructor(id: number, repo: Repo, deps: FloorDeps) {
     this.id = id; this.repo = repo; this.deps = deps;
+    this.quick = this.openDesk();
     this.staffChanged();
   }
 
@@ -133,7 +151,8 @@ export class Floor {
       ...(e ? { title: e.title, hired: e.kind } : {}),
     });
     this.agents = [agent(crew.manager, "manager"), ...crew.builders.map((b) => agent(b, "builder")), agent(crew.reviewer, "reviewer"),
-      ...this.store.staff(this.id).filter((e) => e.status === "active").map((e) => agent(e.name, e.access === "maker" ? "builder" : "adviser", e))];
+      ...this.store.staff(this.id).filter((e) => e.status === "active").map((e) => agent(e.name, e.access === "maker" ? "builder" : "adviser", e)),
+      ...this.quick.people().map((p) => ({ ...agent(p.name, p.role), title: p.title, hired: p.hired }))];
     this.store.onChange();
   }
   /** After the owner hires, rests or moves someone, waiting work may need a new person. */
@@ -249,7 +268,7 @@ export class Floor {
     if (mission) this.store.updateMission(mission.id, { status: "wrapping" });
     if (goal) { this.store.updateGoal(goal.id, { status: "stopped" }); this.store.dropProposed(goal.id); }
     await this.halt();
-    for (const a of this.store.pending(this.id)) this.store.closeApproval(a.id, "expired");
+    for (const a of this.store.pending(this.id)) if (!DESK.includes(a.kind)) this.store.closeApproval(a.id, "expired");
     if (goal) {
       const tasks = this.store.tasks(goal.id);
       for (const t of tasks) if (!["done", "cancelled"].includes(t.status)) this.store.moveTask(t.id, "cancelled");
@@ -278,6 +297,7 @@ export class Floor {
     if (a.floor_id !== this.id) throw new Error("no such approval");
     if (a.status !== "pending") throw new Error("this request was already answered");
     if (a.kind === "merge" && ok) return this.finishGoal(a);
+    if (DESK.includes(a.kind)) return this.quick.answer(a, ok, text);
     // Before the card closes, so a refused text is not lost.
     if (a.kind === "brief" && ok) checkBrief(text);
     this.store.closeApproval(id, ok ? "approved" : "refused", text);
@@ -374,19 +394,24 @@ export class Floor {
     this.assertFree();
     const together = this.store.goals(this.id).filter((g) => g.merge_sha === goal.merge_sha);
     const title = together.map((g) => g.text.split("\n")[0]!.slice(0, 60)).join(", ");
-    const sha = await this.alone(() => this.repo.undoMerge(goal.merge_sha!, `Undo: ${title}`, this.folder("undo"), async (dir) => {
+    const sha = await this.takeBack(goal.merge_sha, title);
+    for (const g of together) this.store.updateGoal(g.id, { undone: 1 });
+    this.log("You", "undone", `${title}. ${this.row.main_branch} is now at ${sha.slice(0, 8)}.`);
+  }
+
+  /** Take one merge back out of main, if everything still works without it. */
+  private takeBack(merged: string, title: string): Promise<string> {
+    return this.alone(() => this.repo.undoMerge(merged, `Undo: ${title}`, this.folder("undo"), async (dir) => {
       if (this.row.setup_command) await this.command(this.row.setup_command, dir, true);
       const problem = await this.check(dir);
       if (problem) throw new Error(`The checks fail without this change, so nothing was undone:\n${problem.slice(-1500)}`);
     }));
-    for (const g of together) this.store.updateGoal(g.id, { undone: 1 });
-    this.log("You", "undone", `${title}. ${this.row.main_branch} is now at ${sha.slice(0, 8)}.`);
   }
 
   /** Departments share one project, so only one floor at a time changes its main branch. */
   private alone<T>(work: () => Promise<T>): Promise<T> { return this.deps.office.alone(`repo:${this.repo.gitDir}`, work); }
 
-  async close(): Promise<void> { this.closing = true; clearTimeout(this.alarm); this.deps.office.leave(this.id); await this.halt(); }
+  async close(): Promise<void> { this.closing = true; clearTimeout(this.alarm); this.deps.office.leave(this.id); await Promise.all([this.quick.stop(), this.halt()]); }
 
   // ---- Tools agents can call ----
 
@@ -414,9 +439,9 @@ export class Floor {
         run: (i, c) => { if (c.floor.store.goal(c.goalId!).status !== "planning") throw new Error("the current milestone is not over yet"); c.outcome.finished = String(i.evidence ?? "").trim() || "No evidence given."; return "Received. The platform will check it. End your turn."; } },
       { name: "ask_owner", description: "Ask the owner a question and wait for the answer.", allowed: (c) => (c.role === "manager" || c.role === "builder") && c.goalId !== null && c.floor.number("ask.owner") > 0,
         inputSchema: object({ question: text("One clear question") }), run: (i, c, gone) => c.floor.askOwner(c, String(i.question ?? ""), gone) },
-      { name: "ask_manager", description: "Ask the floor manager a question about your task.", allowed: (c) => c.role === "builder" && c.floor.number("ask.manager") > 0,
+      { name: "ask_manager", description: "Ask the floor manager a question about your task.", allowed: (c) => c.role === "builder" && c.taskId !== null && c.floor.number("ask.manager") > 0,
         inputSchema: object({ question: text("One clear question") }), run: (i, c) => c.floor.askManager(c, String(i.question ?? "")) },
-      { name: "install_packages", description: "Get packages from the internet for your task. The platform downloads them into your folder. Use it only when the task really needs one.", allowed: (c) => c.role === "builder" && c.floor.hasShell,
+      { name: "install_packages", description: "Get packages from the internet for your task. The platform downloads them into your folder. Use it only when the task really needs one.", allowed: (c) => c.role === "builder" && c.taskId !== null && c.floor.hasShell,
         inputSchema: object({ packages: { type: "array", items: { type: "string" }, description: "Names, with a version if it matters, e.g. jsdom@26" }, dev: { type: "boolean", description: "True if only tests or tools need it" }, why: text("One sentence to the owner on why the task needs it") }, ["dev"]),
         run: (i, c, gone) => c.floor.installPackages(c, i, gone) },
       { name: "see_page", description: "Take pictures of the page as it looks now, on a desktop and a phone. You get files to open with Read.", allowed: (c) => c.role === "builder" && c.floor.canSee,
@@ -425,7 +450,15 @@ export class Floor {
         inputSchema: object({ summary: text("What changed and what the next builder should know"), learned: text("One lasting fact about this project worth remembering, if there is one"),
           remaining: text("Work outside your task that the goal still needs, if you found any"),
           nothing_to_change: { type: "boolean", description: "True if you looked and nothing had to change. Say in the summary what you checked" } }, ["learned", "remaining", "nothing_to_change"]),
-        run: (i, c) => { if (i.nothing_to_change === true) c.floor.unchanged.add(c.taskId!); else c.floor.unchanged.delete(c.taskId!); c.outcome.learned = String(i.learned ?? "").trim(); c.outcome.remaining = String(i.remaining ?? "").trim(); c.outcome.reported = String(i.summary ?? "").trim() || "No summary given."; return "Received. The platform will now test it. End your turn."; } },
+        run: (i, c) => { c.outcome.unchanged = i.nothing_to_change === true; if (c.taskId !== null) { if (c.outcome.unchanged) c.floor.unchanged.add(c.taskId); else c.floor.unchanged.delete(c.taskId); } c.outcome.learned = String(i.learned ?? "").trim(); c.outcome.remaining = String(i.remaining ?? "").trim(); c.outcome.reported = String(i.summary ?? "").trim() || "No summary given."; return "Received. The platform will now test it. End your turn."; } },
+      { name: "too_big", description: "Say that this is more than a quick fix, so the team should do it.", allowed: (c) => c.role === "builder" && c.ticketId !== null,
+        inputSchema: object({ why: text("One or two plain sentences to the owner on why it is bigger than it looked"), goal: text("The request as a goal for the team, with what the owner asked for and what you found out") }),
+        run: (i, c) => { const why = String(i.why ?? "").trim().slice(0, 1500); if (!why) throw new Error("say why"); c.outcome.tooBig = { why, goal: String(i.goal ?? "").trim() }; return "Received. End your turn."; } },
+      { name: "suggest_lessons", description: "Suggest what this floor should remember. The owner decides.", allowed: (c) => c.role === "manager" && c.floor.extra === "lessons",
+        inputSchema: object({ lessons: { type: "array", description: "At most three, or none", items: object({ text: text(`The lesson in one plain sentence that tells a colleague what to do, at most ${LESSON_LENGTH} letters`), why: text("What went wrong without it, in one plain sentence to the owner") }) },
+          outdated: { type: "array", description: "Lessons in the handbook that are wrong now", items: object({ id: { type: "number" }, why: text("What changed") }) },
+          job: { ...object({ name: text("The specialist"), text: text("The whole new job description"), why: text("What it would have prevented") }), description: "Only if a specialist's own job description caused the trouble" } }, ["outdated", "job"]),
+        run: (i, c) => c.floor.suggestLessons(c, i) },
       { name: "ask_adviser", description: "Ask an adviser for an opinion on the project or your plan, and wait for it.", allowed: (c) => c.role === "manager" && c.goalId !== null && c.floor.number("ask.advisers") > 0 && c.floor.advisers().length > 0,
         inputSchema: object({ name: text("The adviser's name"), question: text("What you want to know") }), run: (i, c) => c.floor.managerAsksAdviser(c, String(i.name ?? ""), String(i.question ?? "")) },
       { name: "get_help", description: "Give a task that keeps failing to someone else.", allowed: (c) => c.role === "manager" && c.goalId !== null && c.floor.extra === "help",
@@ -437,9 +470,9 @@ export class Floor {
       { name: "investigate", description: "Send someone to look into one question in the project and report back. They read, and cannot change anything.", allowed: (c) => (c.role === "manager" || c.role === "builder") && c.goalId !== null && c.floor.scoutsLeft(c.goalId) > 0,
         inputSchema: object({ title: text("What they are, e.g. Bug investigator"), question: text("One clear question, with what you already know and what you need the answer for") }),
         run: (i, c) => c.floor.investigate(c, String(i.title ?? ""), String(i.question ?? "")) },
-      { name: "propose_brief", description: "Send the owner your draft of the project brief.", allowed: (c) => c.role === "manager" && c.goalId === null,
+      { name: "propose_brief", description: "Send the owner your draft of the project brief.", allowed: (c) => c.role === "manager" && c.goalId === null && c.floor.extra !== "lessons",
         inputSchema: object({ text: text("The brief") }), run: (i, c) => { c.outcome.brief = String(i.text ?? "").trim().slice(0, 4000); if (!c.outcome.brief) throw new Error("the brief is empty"); return "Received. End your turn."; } },
-      { name: "give_advice", description: "Give your opinion. Call it once.", allowed: (c) => c.role === "adviser",
+      { name: "give_advice", description: "Give your opinion. Call it once.", allowed: (c) => c.role === "adviser" && c.ticketId === null,
         inputSchema: object({ summary: text("Your overall view, in one to three sentences"), findings: { type: "array", items: object({ level: { type: "string", enum: ["high", "medium", "low"] }, what: text("What is wrong, why it matters and the fix"), where: text("File, and line if useful") }) },
           learned: text("One lasting fact about this project worth remembering, if there is one") }, ["learned"]),
         run: (i, c) => {
@@ -461,7 +494,9 @@ export class Floor {
     if (decision === "allow") return { behavior: "allow", updatedInput: input };
     if (decision !== "ask") return { behavior: "deny", message: decision.deny };
     if (!this.hasShell) return { behavior: "deny", message: "That is not available on this floor." };
-    if (c.goalId === null) return { behavior: "deny", message: "That is not available here." };
+    if (c.goalId === null) return { behavior: "deny", message: "That is not available here. Find a simpler way inside your folder." };
+    // A long script that edits files is no reason to interrupt the owner. There are tools for that.
+    if (tool === "Bash" && writesByScript(String(input?.command ?? ""))) return { behavior: "deny", message: "Nothing was run. Change files with the Edit and Write tools. To try something out, write a small script file and run that." };
     if (this.store.goal(c.goalId).mode === "autopilot") {
       this.log("Platform", "refused", `${c.name} wanted to use ${tool}: ${String(input?.command ?? JSON.stringify(input)).slice(0, 500)}`, c.taskId);
       return { behavior: "deny", message: "The owner is away, so this is refused. Do it another way inside your folder, or leave it out and say so in your summary." };
@@ -822,26 +857,26 @@ export class Floor {
 
   // ---- Running agents ----
 
-  private async turn(who: { role: Role; name: string; folder: string; taskId: number | null; goalId: number | null },
+  private async turn(who: Who,
     options: { prompt: string; instructions: string; resume?: string }, onSession: (id: string) => void, activity: Activity, urgency: number,
   ): Promise<{ result: string; ok: boolean; outcome: Caller["outcome"] }> {
     const row = this.row, web = row.checks === "sources" && (who.role === "builder" || who.role === "reviewer"), employee = this.store.staff(this.id).find((e) => e.name === who.name), builder = who.role === "builder";
-    const post = employee?.kind === "contract" ? (builder ? "contractor" : "scout") : who.role;
-    const model = this.choice(`model.${post}`), effort = this.choice(`effort.${post}`), judging = who.role === "reviewer" || who.role === "adviser";
+    const post = who.ticketId !== undefined && who.role !== "reviewer" ? "intern" : employee?.kind === "contract" ? (builder ? "contractor" : "scout") : who.role;
+    const model = this.choice(`model.${post}`), effort = this.choice(`effort.${post}`), judging = who.role === "reviewer" || who.role === "adviser" && who.ticketId === undefined;
     const calls = new Map<string, string>();
     const { result, ok, caller } = await runTurn<Caller>({
-      engine: this.deps.engine, mcp: this.deps.mcp, office: this.deps.office, signal: this.abort.signal, sessions: this.sessions,
+      engine: this.deps.engine, mcp: this.deps.mcp, office: this.deps.office, signal: who.scope?.signal ?? this.abort.signal, sessions: who.scope?.sessions ?? this.sessions,
       order: row.position, urgency, prompt: options.prompt, resume: options.resume, restartPrompt: roles.resumePrompt,
       quietMs: this.deps.stuckAfterMs ?? this.number("agents.quietMinutes") * 60_000, restarts: this.number("agents.restarts"),
       start: {
         cwd: who.folder, model: model === "same" ? row.model : model, ...(effort === "default" ? {} : { effort }), ...(this.number("agents.maxSteps") ? { maxTurns: this.number("agents.maxSteps") } : {}),
-        instructions: options.instructions + roles.house(this.choice("say.everyone"), this.choice(`say.${who.role}`)),
+        instructions: options.instructions + (who.role === "adviser" && who.ticketId === undefined ? "" : roles.handbook(this.kept().map((l) => l.text))) + roles.house(this.choice("say.everyone"), this.choice(`say.${who.role}`)),
         permissionMode: builder ? "acceptEdits" : "manual",
         // An allowlist, so new Claude Code features never reach agents by surprise.
         tools: ["Read", "Glob", "Grep", ...(builder ? ["Edit", "Write", ...(this.hasShell ? ["NotebookEdit", "Bash"] : [])] : []), ...(web ? ["WebFetch", ...(builder ? ["WebSearch"] : [])] : [])],
         settings: this.claudeSettings(),
       },
-      caller: (base) => ({ ...base, ...who, floor: this, outcome: {} }),
+      caller: (base) => ({ ...base, role: who.role, name: who.name, folder: who.folder, taskId: who.taskId, goalId: who.goalId, ticketId: who.ticketId ?? null, floor: this, outcome: {} }),
       reported: (c) => Object.keys(c.outcome).length > 0,
       allowedTools: (c) => Floor.tools().filter((t) => t.name !== "approve" && t.allowed!(c)).map((t) => `mcp__jech__${t.name}`),
       onSession,
@@ -965,6 +1000,7 @@ export class Floor {
   private schedule(): void {
     const { office } = this.deps;
     if (this.closing || this.abort.signal.aborted || this.row.paused || office.paused) return;
+    this.quick.next();
     const goal = this.store.activeGoal(this.id), mission = this.store.activeMission(this.id);
     if (!goal && mission?.status === "running") return this.background(this.nextMilestone(mission));
     if (!goal && !mission && this.nextDue()) return this.background(this.startNext());
@@ -1080,9 +1116,8 @@ export class Floor {
       if (!setup.ok && !clash) throw new Error(`The setup command failed:\n${setup.output.slice(-3000)}`);
     }
   }
-  private async command(command: string, cwd: string, network = false) {
-    // Keep this run's own signal: stopping replaces it with a fresh one.
-    const { signal } = this.abort;
+  private async command(command: string, cwd: string, network = false, signal = this.abort.signal) {
+    // The signal is this run's own: stopping replaces the floor's with a fresh one.
     const r = await this.deps.runCommand(command, { cwd, gitDir: this.repo.gitDir, network, signal });
     if (signal.aborted) throw new Stopped();
     return r;
@@ -1155,7 +1190,7 @@ export class Floor {
     return problem;
   }
   /** What this floor checks by itself, without anyone's opinion. Returns what is wrong, or null. */
-  private async check(folder: string, taskId: number | null = null): Promise<string | null> {
+  private async check(folder: string, taskId: number | null = null, signal = this.abort.signal): Promise<string | null> {
     if (this.row.checks === "sources") {
       const dir = join(folder, "reports"), all = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(".md")) : [];
       const changed = taskId === null ? all : (await this.repo.changedFiles(this.repo.work, this.branch(this.store.task(taskId)))).filter((f) => /^reports\/[^/]+\.md$/.test(f)).map((f) => f.slice(8));
@@ -1166,7 +1201,7 @@ export class Floor {
     }
     const command = this.testCommand(folder);
     if (!command) return null;
-    const r = await this.command(command, folder);
+    const r = await this.command(command, folder, false, signal);
     this.log("Platform", r.ok ? "tests passed" : "tests failed", r.output.slice(-1500), taskId);
     return r.ok ? null : `The official tests failed (${command}):\n${r.output.slice(-6000)}`;
   }
@@ -1184,8 +1219,8 @@ export class Floor {
   // ---- Seeing the page ----
 
   private get canSee(): boolean { return this.hasShell && !!this.store.setting("pictures.take", this.id) && !!this.deps.pictures?.ready(); }
-  private async shoot(folder: string, pages: string[]): Promise<{ pictures: Picture[]; problem: string; errors?: string[] }> {
-    const { signal } = this.abort, start = this.row.start_command;
+  private async shoot(folder: string, pages: string[], signal = this.abort.signal): Promise<{ pictures: Picture[]; problem: string; errors?: string[] }> {
+    const start = this.row.start_command;
     if (!start && !pages.length) return { pictures: [], problem: "" };
     const shot = await this.deps.pictures!.take(folder, { gitDir: this.repo.gitDir, startCommand: start, pages, signal, run: this.deps.runCommand });
     if (signal.aborted) throw new Stopped();
@@ -1203,13 +1238,15 @@ export class Floor {
       return file;
     }));
   }
-  private async lookAtTask(id: number, name: string, folder: string): Promise<string> {
+  private lookAtTask(id: number, name: string, folder: string): Promise<string> { return this.lookAt(folder, this.repo.work, this.branch(this.store.task(id)), name, id); }
+  /** Pictures of what a branch changed, for whoever reviews it. */
+  private async lookAt(folder: string, from: string, branch: string, name: string, id: number | null, signal = this.abort.signal): Promise<string> {
     if (!this.canSee) return "";
-    const changed = await this.repo.changedFiles(this.repo.work, this.branch(this.store.task(id)));
+    const changed = await this.repo.changedFiles(from, branch);
     if (!isVisible(changed)) return "";
     this.show(name, "idle", "Taking pictures of the page");
     try {
-      const { pictures, problem, errors } = await this.shoot(folder, pagesOf(folder, changed));
+      const { pictures, problem, errors } = await this.shoot(folder, pagesOf(folder, changed), signal);
       if (problem) this.log("Platform", "no pictures", problem, id);
       if (pictures.length) this.log("Platform", "pictures", `Took ${pictures.length} picture${pictures.length === 1 ? "" : "s"} of the page for the review.${errors?.length ? ` The page reported ${errors.length === 1 ? "an error" : "errors"}: ${errors.join("; ")}` : ""}`, id);
       return roles.pictureText(this.putPictures(folder, "review", pictures), errors);
@@ -1220,7 +1257,7 @@ export class Floor {
     }
   }
   private async seePage(c: Caller, page: string): Promise<string> {
-    const key = `look:${c.taskId}`, n = (this.questions.get(key) ?? 0) + 1;
+    const key = `look:${c.taskId ?? `ticket-${c.ticketId}`}`, n = (this.questions.get(key) ?? 0) + 1;
     if (n > LOOKS) throw new Error(`you have looked ${LOOKS} times already; finish the task`);
     if (page && (!/^[\w./ -]+\.html?$/i.test(page) || page.split("/").includes("..") || !existsSync(join(c.folder, page)))) throw new Error(`there is no page called "${page}"`);
     this.questions.set(key, n);
@@ -1268,7 +1305,7 @@ export class Floor {
     return work;
   }
   /** Ask the reviewer for a decision. No decision counts as no. */
-  private async judge(who: { role: "reviewer"; name: string; folder: string; taskId: number | null; goalId: number }, prompt: string): Promise<{ approved: boolean; notes: string }> {
+  private async judge(who: Who, prompt: string): Promise<{ approved: boolean; notes: string }> {
     const instructions = roles.reviewerInstructions(this.row, this.choice("review.style"));
     try {
       let session: string | undefined;
@@ -1364,6 +1401,7 @@ export class Floor {
     this.store.closeApproval(a.id, "approved");
     for (const g of goals) this.store.updateGoal(g.id, { status: "complete", merge_sha: sha, merged_at: Date.now() });
     if (this.row.wants_tests && this.row.test_command) this.store.updateFloor(this.id, { wants_tests: 0 });
+    this.lookBack((whole ?? goal).text);
     if (whole) this.store.updateMission(whole.id, { status: "complete", ended_at: Date.now() });
     this.log("You", "merged", `Approved the ${whole ? "mission" : "goal"}. ${this.row.main_branch} is now at ${sha.slice(0, 8)}.`);
     await this.clean(goal.id);
@@ -1403,6 +1441,127 @@ export class Floor {
     this.schedule();
   }
 
+  // ---- The quick desk ----
+
+  private openDesk(): QuickDesk {
+    const floor = this, { store, office } = this.deps;
+    const who = (w: { name: string; folder: string; ticket: TicketRow }, role: Role, scope: Scope): Who => ({ role, name: w.name, folder: w.folder, taskId: null, goalId: null, ticketId: w.ticket.id, scope });
+    return new QuickDesk({
+      id: this.id, repo: this.repo, store, office,
+      row: () => floor.row, folder: (name) => floor.folder(name), log: (actor, type, text) => floor.log(actor, type, text),
+      changed: () => floor.staffChanged(), wake: () => floor.schedule(), canSee: () => floor.canSee, teamBusy: () => ["planning", "running"].includes(store.activeGoal(floor.id)?.status ?? ""), alone: (work) => floor.alone(work), takeBack: (sha, title) => floor.takeBack(sha, title), request: (work) => floor.request(work),
+      async turn(w, options, onSession, scope): Promise<TicketRun> {
+        const fix = w.ticket.kind === "fix";
+        const { result, ok, outcome } = await floor.turn(who(w, fix ? "builder" : "adviser", scope), options, onSession, fix ? "thinking" : "reading", fix ? URGENCY.building : URGENCY.answering);
+        return { result, ok, reported: outcome.reported, unchanged: outcome.unchanged, tooBig: outcome.tooBig };
+      },
+      async setUp(folder, { signal }) {
+        if (!floor.row.setup_command) return null;
+        const r = await floor.command(floor.row.setup_command, folder, true, signal);
+        return r.ok ? null : `The setup command failed:\n${r.output.slice(-3000)}`;
+      },
+      check: (folder, { signal }) => floor.check(folder, null, signal),
+      async review(w, scope) {
+        const { main } = floor.repo, diff = await floor.repo.taskDiff(w.branch, main), changes = await floor.repo.testChanges(w.branch, main);
+        const pictures = await floor.lookAt(w.folder, main, w.branch, w.name, null, scope.signal);
+        // The team's own reviews go on as usual, so only wait for the one that is going on now.
+        await floor.reviewLine;
+        if (scope.signal.aborted) throw new Stopped();
+        const t = w.ticket;
+        return floor.judge(who({ ...w, name: floor.crew.reviewer }, "reviewer", scope), roles.reviewPrompt({ title: "A quick fix", description: t.text, done_when: "What the owner asked for is done, and nothing else changed.", summary: t.result, attempts: t.attempts, feedback: t.feedback }, diff, changes, [], floor.checked, pictures));
+      },
+    });
+  }
+
+  // ---- What the floor learns ----
+
+  private kept(): LessonRow[] { return this.store.lessons(this.id).filter((l) => l.kind === "lesson" && l.status === "kept"); }
+  /** The owner writes something down for the floor themselves. */
+  addLesson(text: string): void {
+    this.assertRoomInHandbook();
+    this.store.addLesson({ floor_id: this.id, kind: "lesson", text: lessonText(text), why: "", by: "You", status: "kept" });
+  }
+  private assertRoomInHandbook(): void { if (this.kept().length >= MAX_LESSONS) throw new Error(`the handbook holds ${MAX_LESSONS} lessons, because everyone reads it before every task; take one out first`); }
+  /** Keep or drop a suggestion, or take a lesson out of the handbook. Nothing counts before the owner keeps it. */
+  decideLesson(id: number, keep: boolean, text = ""): void {
+    const all = this.store.lessons(this.id), l = all.find((x) => x.id === id);
+    if (!l) throw new Error("that lesson is gone");
+    const now = { decided_at: Date.now() };
+    if (!keep) {
+      if (l.status === "dropped") throw new Error("that was dropped already");
+      this.store.updateLesson(id, { status: "dropped", ...now });
+      return;
+    }
+    if (l.status === "kept") { if (l.kind === "lesson") this.store.updateLesson(id, { text: lessonText(text || l.text) }); return; }
+    if (l.kind === "lesson") {
+      this.assertRoomInHandbook();
+      this.store.updateLesson(id, { status: "kept", text: lessonText(text || l.text), ...now });
+    } else if (l.kind === "remove") {
+      if (all.some((x) => x.id === l.ref && x.status === "kept")) this.store.updateLesson(l.ref!, { status: "dropped", ...now });
+      this.store.updateLesson(id, { status: "kept", ...now });
+    } else {
+      const e = this.store.employee(l.ref!);
+      if (e.status === "left") throw new Error(`${e.name} does not work here any more`);
+      const { brief } = checkJob({ title: e.title, brief: text || l.text });
+      this.store.updateEmployee(e.id, { brief });
+      this.store.updateLesson(id, { status: "kept", text: brief, before: e.brief, ...now });
+      this.log("You", "job", `Changed ${e.name}'s job description.`);
+    }
+  }
+  private suggestLessons(c: Caller, input: any): string {
+    if (c.outcome.lessons !== undefined) throw new Error("you already suggested lessons; end your turn");
+    const all = this.store.lessons(this.id), same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(), why = (x: any) => String(x?.why ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+    let n = 0;
+    const add = (l: Pick<LessonRow, "kind" | "text" | "why"> & { ref?: number }) => { this.store.addLesson({ floor_id: this.id, by: c.name, ...l }); n++; };
+    const lessons = (Array.isArray(input.lessons) ? input.lessons : []).slice(0, 3).map((l: any) => ({ why: why(l), text: String(l?.text ?? "").replace(/\s+/g, " ").trim() }));
+    // Cutting one short could change what it says, so ask for a shorter one before anything is kept.
+    const long = lessons.find((l: { text: string }) => l.text.length > LESSON_LENGTH);
+    if (long) throw new Error(`a lesson may have ${LESSON_LENGTH} letters and this one has ${long.text.length}; say it shorter, without file-by-file steps: "${long.text.slice(0, 60)}…"`);
+    for (const { text, why: reason } of lessons) {
+      // What the owner dropped once does not come back.
+      if (text.length >= 10 && !all.some((x) => same(x.text, text))) add({ kind: "lesson", text, why: reason });
+    }
+    for (const o of (Array.isArray(input.outdated) ? input.outdated : []).slice(0, 3)) {
+      const old = this.kept().find((x) => x.id === Number(o?.id));
+      if (old && !all.some((x) => x.kind === "remove" && x.ref === old.id && x.status === "suggested")) add({ kind: "remove", text: old.text, why: why(o), ref: old.id });
+    }
+    const e = input.job && this.store.staff(this.id).find((x) => x.kind === "full" && same(x.name, String(input.job.name ?? "").trim()));
+    if (e) { const { brief } = checkJob({ title: e.title, brief: input.job.text }); if (brief !== e.brief) add({ kind: "job", text: brief, why: why(input.job), ref: e.id }); }
+    c.outcome.lessons = n;
+    return "Received. End your turn.";
+  }
+  /** What went wrong since the last look back: work sent back, tasks skipped and the owner's corrections. */
+  private trouble(): { list: string[]; last: number } {
+    const seen = Number(this.store.meta(`lessons.seen.${this.id}`) ?? 0), events = this.store.eventsAfter(this.id, seen);
+    const list = events.filter((e) => e.type === "sent back" || e.type === "skipped" || e.actor === "You" && e.type === "refused" && /: \S/.test(e.text))
+      .map((e) => `- ${e.actor === "You" ? "The owner said no to" : e.type === "skipped" ? "Skipped" : "Sent back"}${e.task_id !== null ? ` ("${this.taskTitle(e.task_id)}")` : ""}: ${e.text.replace(/\s+/g, " ").slice(0, 700)}`);
+    return { list: list.slice(-12), last: events.at(-1)?.id ?? seen };
+  }
+  private taskTitle(id: number): string { try { return this.store.task(id).title; } catch { return "a task"; } }
+  /** After a goal or mission, the manager looks at what went wrong. When nothing did, this costs nothing. */
+  private lookBack(what: string): void {
+    const { list, last } = this.trouble();
+    if (!this.store.setting("lessons.suggest", this.id)) return;
+    if (!list.length) { this.store.meta(`lessons.seen.${this.id}`, String(last)); return; }
+    const folder = this.folder("lessons"), name = this.crew.manager;
+    const work = this.managerLine.then(async () => {
+      await this.repo.removeWorktree(folder);
+      await this.repo.addWorktree(folder, null, this.repo.work);
+      this.extra = "lessons";
+      try {
+        const specialists = this.store.staff(this.id).filter((e) => e.kind === "full" && e.status === "active");
+        const run = await this.turn({ role: "manager", name, folder, taskId: null, goalId: null },
+          { prompt: roles.lessonsPrompt(what.slice(0, 1500), list, this.kept(), specialists), instructions: roles.managerInstructions(this.row, this.team(null), this.number("plan.maxTasks")) }, () => {}, "thinking", URGENCY.planning);
+        this.store.meta(`lessons.seen.${this.id}`, String(last));
+        const n = run.outcome.lessons ?? 0;
+        this.log(name, "looked back", n ? `Suggested ${n} thing${n === 1 ? "" : "s"} to remember. You decide in Reports.` : "Nothing worth remembering this time.");
+      } finally { this.extra = null; this.show(name, "idle", "", null); await this.tidy(this.repo.removeWorktree(folder)); }
+    });
+    this.managerLine = work.catch(() => {});
+    // Without this the floor still works, so a plan at its limit is not worth a message. The next goal looks back further.
+    this.background(work.catch((err) => { if (!(err instanceof UsageLimit)) throw err; }));
+  }
+
   // ---- Missions ----
 
   private tasksUsed(m: MissionRow): number {
@@ -1428,11 +1587,22 @@ export class Floor {
       if (reason) return await this.endAtLimit(mission, reason);
       // Merged milestones start again from main, which the owner may have changed too.
       if (mission.mode !== "autopilot") await this.freshWork(`mission-${mission.id}`);
+      else await this.takeInMain(mission);
       if (this.abort.signal.aborted) return;
       const n = this.store.missionGoals(mission.id).length + 1;
       const goal = this.store.addGoal(this.id, `Milestone ${n}`, mission.mode, mission.id);
       this.background(this.startPlanning(goal));
     } finally { this.advancing = false; }
+  }
+
+  /** Quick fixes and other floors may have changed main while the mission runs. Between milestones is a good moment to take that in. */
+  private async takeInMain(mission: MissionRow): Promise<void> {
+    const last = this.store.missionGoals(mission.id).at(-1);
+    if (!last || !(await this.repo.mainMoved())) return;
+    try {
+      const clash = await this.alone(() => this.catchUpWithMain(last.id));
+      this.log("Platform", "note", clash ? `${this.repo.main} changed meanwhile and does not fit the mission's work yet. The team combines them when you merge.` : `${this.repo.main} changed meanwhile, so the team continues from its newest version.`);
+    } catch (err) { if (err instanceof Stopped) throw err; this.log("Platform", "note", `Could not take in the newest ${this.repo.main}: ${err instanceof Error ? err.message : err}`); }
   }
 
   /** Out of room for more work. It may still be finished, so check before reporting. */
@@ -1499,6 +1669,7 @@ export class Floor {
     const pictures = look ? await this.beforeAndAfter(banked.at(-1)!.id) : [];
     if (!["running", "wrapping"].includes(this.store.mission(id).status)) return;
     this.store.updateMission(id, { status: "awaiting_merge", report });
+    this.lookBack(mission.text);
     this.store.addApproval({ floor_id: this.id, goal_id: banked.at(-1)!.id, kind: "merge", actor: this.crew.manager, payload: {
       mission: true, report, finished, advice: this.adviceFor((a) => a.mission_id === id, tasks), milestones: banked.map((g) => g.text), stat, pictures, checked: this.row.checks,
       skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
@@ -1533,6 +1704,7 @@ export class Floor {
   }
 
   private recover(): void {
+    this.quick.recover();
     for (const a of this.store.advice(this.id, 50)) if (a.status === "running") this.store.closeAdvice(a.id, { status: "failed", summary: "Stopped before finishing.", findings: [] });
     // Investigators do not survive a restart. Whoever sent them can send another.
     for (const e of this.store.staff(this.id)) if (e.kind === "contract" && e.access === "adviser") this.store.updateEmployee(e.id, { status: "left", left_at: Date.now() });

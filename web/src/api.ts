@@ -1,11 +1,12 @@
 import type { Digest, FloorDigest } from "../../server/core/digest.ts";
 import type { Value } from "../../server/core/settings.ts";
-import type { Advice, StaffView, AgentState, ApprovalRow, DeskRow, EventRow, FloorCard, FloorRow, GoalRow, MissionRow, Mode, NewWork, Offer, QueuedRow, TaskRow, UsageState } from "../../server/core/types.ts";
+import type { Advice, StaffView, AgentState, ApprovalRow, DeskRow, EventRow, FloorCard, FloorRow, GoalRow, LessonRow, MissionRow, Mode, NewWork, Offer, QueuedRow, TaskRow, TicketRow, UsageState } from "../../server/core/types.ts";
+import type { Reports, WorkReport } from "../../server/core/reports.ts";
 import type { Progress } from "../../server/game/types.ts";
 import type { FolderList, FolderLook } from "../../server/project/folders.ts";
 import type { PublishState } from "../../server/project/publish.ts";
 
-export type { Digest, FloorDigest, FolderList, PublishState };
+export type { Digest, FloorDigest, FolderList, LessonRow, PublishState, Reports, TicketRow, WorkReport };
 /** What is in a folder, and the floors that worked on it before. */
 export type Look = FolderLook & { floors: { id: number; name: string; open: boolean; kind: string }[] };
 /** What could stop work overnight. Minutes until the computer sleeps: 0 is never, null is not known. */
@@ -35,6 +36,8 @@ export interface OpenState extends Shared {
   /** The manager is writing a project brief. */
   drafting: boolean;
   floors: { id: number; name: string }[]; queue: QueuedRow[];
+  /** The quick desk's newest tickets, oldest first. */
+  tickets: TicketRow[]; lessons: LessonRow[];
 }
 export type State = LobbyState | OpenState;
 

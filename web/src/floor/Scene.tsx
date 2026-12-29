@@ -50,7 +50,7 @@ export function Scene({ floor, crew, data, people, staff, events = [], pick }: {
   return (
     <Picture box={box} host={host} size={size} ready={ready} failed={failed} label="Pixel-art view of the floor. The cards below say the same in words." sorry="The floor could not be drawn in this browser. Everything else still works.">
       {data.agents.map((a) => {
-        const p = people.find((x) => x.name === a.name), title = p && (isScout(a) ? jobLine(p) : `Level ${p.level} · ${jobLine(p)}`);
+        const p = people.find((x) => x.name === a.name), title = a.hired === "intern" ? "Intern at the quick desk" : p && (isScout(a) ? jobLine(p) : `Level ${p.level} · ${jobLine(p)}`);
         return <Spot key={a.name} name={a.name} line={title} doing={nowDoing(a)} tone={waitsForTurn(a) ? "turn" : asSeen(a).activity} on={data.who === a.name} pick={() => pick?.(a.name)} hold={hold(a.name)} size={size} />;
       })}
     </Picture>
