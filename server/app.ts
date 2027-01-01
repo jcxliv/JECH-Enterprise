@@ -218,7 +218,7 @@ export class App {
       if (task) return this.json(res, 200, { diff: await floor.taskDiff(Number(task[1])) });
       if (path === "goal/diff") return this.json(res, 200, { diff: (await floor.goalDiff()).diff });
       if (path === "publish") return this.json(res, 200, await look(floor.repo));
-      if (/^pictures\/\d+-(before|after)-[\w.-]+\.png$/.test(path)) return this.file(res, `/floor-${floor.id}/${path.slice(9)}`, this.deps.pictures?.keep);
+      if (/^pictures\/\d+-(before|after|tried)-[\w.-]+\.png$/.test(path)) return this.file(res, `/floor-${floor.id}/${path.slice(9)}`, this.deps.pictures?.keep);
       if (path.startsWith("project/")) return this.json(res, 200, await this.rooms.get(floor.id)!.get(path.slice(8), query, floor));
       return this.json(res, 404, { error: "not found" });
     }

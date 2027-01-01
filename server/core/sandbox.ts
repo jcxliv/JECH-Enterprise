@@ -10,6 +10,8 @@ export interface CommandOptions {
   shared?: { from: string; to: string };
   /** Folders it may read although they are hidden, and extra variables. */
   readOnly?: string[]; env?: Record<string, string>;
+  /** Throw away what the command changes in its folder, where this computer can do that. */
+  discard?: boolean;
 }
 export type CommandRunner = (command: string, options: CommandOptions) => Promise<CommandResult>;
 
@@ -46,6 +48,9 @@ export function toolFolders(path = process.env.PATH ?? "", home = realpathSync(h
   return [...found].sort();
 }
 
+/** Whether changes to a folder can go to a layer that disappears. Depends on the disk and the version of bubblewrap. */
+const canLayer = (dir: string) => spawnSync("bwrap", ["--ro-bind", "/", "/", "--overlay-src", dir, "--tmp-overlay", dir, "true"], { timeout: 5000 }).status === 0;
+
 export function bwrapArgs(command: string, o: CommandOptions): string[] {
   const home = homedir();
   const path = (process.env.PATH ?? "/usr/bin:/bin").split(":").filter((p) => p && !p.startsWith("/mnt/")).join(":");
@@ -55,7 +60,7 @@ export function bwrapArgs(command: string, o: CommandOptions): string[] {
   args.push("--tmpfs", home, ...toolFolders().flatMap((dir) => ["--ro-bind", dir, dir]));
   // DNS settings live under /mnt/wsl on WSL.
   if (o.network && existsSync("/mnt/wsl/resolv.conf")) args.push("--ro-bind", "/mnt/wsl/resolv.conf", "/mnt/wsl/resolv.conf");
-  args.push("--ro-bind", o.gitDir, o.gitDir, "--bind", o.cwd, o.cwd);
+  args.push("--ro-bind", o.gitDir, o.gitDir, ...(o.discard && canLayer(o.cwd) ? ["--overlay-src", o.cwd, "--tmp-overlay", o.cwd] : ["--bind", o.cwd, o.cwd]));
   if (existsSync(join(o.cwd, ".git"))) args.push("--ro-bind", join(o.cwd, ".git"), join(o.cwd, ".git"));
   for (const dir of o.readOnly ?? []) args.push("--ro-bind", dir, dir);
   if (o.shared) args.push("--bind", o.shared.from, o.shared.to);

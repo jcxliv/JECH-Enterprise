@@ -14,7 +14,7 @@ import { QuickCard } from "../quick/Cards.tsx";
 import { useAction } from "../ui/useAction.tsx";
 import { SeePages } from "../ui/SeePages.tsx";
 import { useDraft } from "../ui/useDraft.ts";
-import { Pictures } from "./Pictures.tsx";
+import { InUse, Pictures } from "./Pictures.tsx";
 
 interface Contractor { name: string; title: string; brief: string; why: string }
 /** Where a card can send the owner for a closer look. */
@@ -169,6 +169,7 @@ export function ApprovalCard({ a, s, showDiff, showTask, done }: { a: ApprovalRo
     {p.mission && p.finished === false && <p className="warn">The mission ended before its finish condition was met.</p>}
     <Checked by={p.checked ?? "tests"} reviewer={reviewer} />
     {p.pictures?.length > 0 ? <Pictures floor={a.floor_id} card={a.id} list={p.pictures} /> : hasPages(s.floor.kind) && <SeePages s={s} short />}
+    {p.tried?.length > 0 && <InUse floor={a.floor_id} card={a.id} who={reviewer} list={p.tried} />}
     {p.skipped?.length > 0 && <p className="warn">Not included: {p.skipped.join(", ")}</p>}
     {p.mission && p.refused > 0 && <p>Requests refused while you were away: {p.refused}</p>}
     {p.testChanges && <p className="warn">Existing tests were changed: {p.testChanges}. Check these before you approve.</p>}

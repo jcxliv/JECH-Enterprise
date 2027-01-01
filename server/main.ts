@@ -13,6 +13,7 @@ import { runSandboxed, sandboxTools } from "./core/sandbox.ts";
 import { Store } from "./core/store.ts";
 import { PlatformMcp } from "./mcp/server.ts";
 import { canTakePictures, installBrowser, takePictures } from "./project/pictures.ts";
+import { tryPage } from "./project/trying.ts";
 
 const home = process.env.JECH_HOME ?? join(homedir(), ".jech");
 const secret = join(home, "private");
@@ -31,7 +32,7 @@ const key = readFileSync(keyFile, "utf8").trim();
 const store = new Store(join(secret, "jech.db"));
 const mcp = new PlatformMcp<any>([...Floor.tools(), ...Chief.tools()]);
 await mcp.listen();
-const app = new App({ store, office: new Office(store), engine: claudeEngine, mcp, runCommand: runSandboxed, workRoot: join(home, "work"), sandboxed: tools.socat, pictures: { take: takePictures, ready: canTakePictures, keep: join(home, "pictures") } },
+const app = new App({ store, office: new Office(store), engine: claudeEngine, mcp, runCommand: runSandboxed, workRoot: join(home, "work"), sandboxed: tools.socat, pictures: { take: takePictures, try: tryPage, ready: canTakePictures, keep: join(home, "pictures") } },
   key, join(import.meta.dirname, "..", "dist"), { awake: new Awake(), installBrowser });
 const port = await app.start(Number(process.env.JECH_PORT ?? 4747));
 console.log(`JECH Enterprise is open. Visit:\n\n  http://localhost:${port}/?key=${key}\n\nPress Ctrl+C to close. Work in progress is kept.`);

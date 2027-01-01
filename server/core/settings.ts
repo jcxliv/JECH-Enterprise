@@ -45,7 +45,7 @@ export const settings: Setting[] = [
   { key: "quick.files", section: "Quick desk", label: "Most files a quick fix may change", kind: "number", default: 6, min: 1, max: 20, unit: "files", advanced: true, help: "A bigger change goes to the floor manager as a suggested goal." },
 
   { key: "projects.folder", section: "Projects", label: "Where new projects go", kind: "text", default: "", max: 400, companyOnly: true, help: "Leave this empty to put them next to the JECH_Enterprise folder. You can still pick another place each time." },
-  { key: "pictures.take", section: "Projects", label: "Let the team see the page", kind: "switch", default: true, help: "When work changes a page, a hidden browser without internet takes pictures on a desktop and a phone size. The reviewer and designers look at them, and you see before and after. It uses a little more of your Claude plan." },
+  { key: "pictures.take", section: "Projects", label: "Let the team see and try the page", kind: "switch", default: true, help: "When work changes a page, a hidden browser without internet takes pictures on a desktop and a phone size, and the reviewer uses the page with made-up content before approving. You see before and after. It uses a little more of your Claude plan." },
   { key: "computer.awake", section: "Projects", label: "Keep the computer awake while a team works", kind: "switch", default: true, companyOnly: true, help: "Works on Windows, and only while the app is open. Closing a laptop's lid can still put it to sleep." },
 
   { key: "goals.mode", section: "New goals and missions", label: "How much the team asks you", kind: "choice", default: "milestone", help: "What is selected when you start something new. You can still change it each time.",

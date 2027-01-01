@@ -37,6 +37,7 @@ import type { Employee, Finding, FloorRow, TicketRow } from "../server/core/type
 import { PlatformMcp } from "../server/mcp/server.ts";
 import { createProject } from "../server/project/folders.ts";
 import { canTakePictures, SIZES, takePictures, type Shooter } from "../server/project/pictures.ts";
+import { readSteps, tryPage } from "../server/project/trying.ts";
 import { fakeEngine, type FakeTurn } from "../tests/helpers.ts";
 import { glyphs } from "../web/src/floor/font.ts";
 import { createSample } from "./sample.ts";
@@ -98,7 +99,7 @@ const drawPictures: Shooter = async (folder, { pages }) => ({ problem: "", pictu
 const fresh = process.argv.includes("--new"), real = canTakePictures(true);
 /** In a new building the browser still has to be fetched, to show how that goes. */
 let sees = !fresh;
-const pictures = { take: real ? takePictures : drawPictures, ready: () => sees, keep: join(dir, "pictures") };
+const pictures = { take: real ? takePictures : drawPictures, ...(real ? { try: tryPage } : {}), ready: () => sees, keep: join(dir, "pictures") };
 
 // ---- The other practice projects ----
 
@@ -318,7 +319,8 @@ async function seed() {
   before(4.6, stars.id, "Marlowe", "joined", "Night sky guide, on a contract. Nobody here knows what people can see without a telescope.");
   before(1.6, stars.id, "Platform", "refused", `${finn} wanted to add suncalc: to work out the moon's phase`);
   const seen = await overnightPictures(stars, store.missionGoals(mission).at(-1)!.id);
-  store.addApproval({ floor_id: stars.id, goal_id: store.missionGoals(mission).at(-1)!.id, kind: "merge", actor: stars.crew.manager, payload: { mission: true, report, finished: true, advice: [], milestones: store.missionGoals(mission).map((g) => g.text), stat: git(stars.repo, "diff", "--stat", `main...${stars.work_branch}`).toString(), pictures: seen, checked: "tests", skipped: ["Show the moon's phase"], refused: 1, testChanges: "" } });
+  store.addApproval({ floor_id: stars.id, goal_id: store.missionGoals(mission).at(-1)!.id, kind: "merge", actor: stars.crew.manager, payload: { mission: true, report, finished: true, tried: await overnightVisit(stars, store.missionGoals(mission).at(-1)!.id), advice: [{ who: stars.crew.reviewer, title: "as a first visitor", later: 0, summary: "Yes, I would show this to a friend. It says at once which stars to look for, and it is easy to read in the dark.",
+    findings: [{ level: "low", what: "On a phone the link to the seasons is a little close to the text above it. Some space would make it easier to hit.", where: "Front page" }] }], milestones: store.missionGoals(mission).map((g) => g.text), stat: git(stars.repo, "diff", "--stat", `main...${stars.work_branch}`).toString(), pictures: seen, checked: "tests", skipped: ["Show the moon's phase"], refused: 1, testChanges: "" } });
   overnight(pumps, { text: "Which heat pump fits our house from 1970, and what does it cost?", finish: "One report answers it in plain words, with a source for every claim.", mode: "milestone", report: `The finish condition is met, and ${pumps.crew.reviewer} checked it.`, began: 6.9, hours: 5, waited: 0 }, [
     { goal: "Compare the kinds of heat pumps for an old house", tasks: [{ title: "Which kinds there are", worker: tilda, summary: "Two kinds fit. The report says when each one makes sense.", at: 6.1, files: { "reports/heat-pumps-for-an-old-house.md": heatReport } }, { title: "What to do before buying one", worker: gus, summary: "A short list of what to check first.", at: 5.4, files: { "reports/before-you-buy.md": buyReport } }] },
   ], true);
@@ -343,6 +345,20 @@ async function overnightPictures(f: FloorRow, goal: number) {
   const old = await take("main"), keep = join(pictures.keep, `floor-${f.id}`), save = (p: (typeof old)[number], when: string) => { const name = `${goal}-${when}-${p.size}-${p.page}.png`; writeFileSync(join(keep, name), p.png); return name; };
   mkdirSync(keep, { recursive: true });
   return (await take(f.work_branch)).map((p) => { const b = old.find((o) => o.page === p.page && o.size === p.size); return { page: p.page, size: p.size, before: b ? save(b, "before") : null, after: save(p, "after") }; });
+}
+
+/** How the page looks after the reviewer used it. */
+async function overnightVisit(f: FloorRow, goal: number) {
+  if (!pictures.try) return [];
+  const folder = join(dir, "work", "seed-visit"), keep = join(pictures.keep, `floor-${f.id}`), out: { size: "phone" | "desktop"; file: string }[] = [];
+  git(f.repo, "worktree", "add", "-q", "--detach", folder, f.work_branch);
+  try {
+    for (const size of ["phone", "desktop"] as const) {
+      const seen = await pictures.try(folder, { gitDir: join(f.repo, ".git"), startCommand: "", page: "", size, steps: readSteps([{ do: "click", on: "Which stars come when?" }]), run: runSandboxed });
+      if (seen.whole) { const file = `${goal}-tried-${size}-page.png`; writeFileSync(join(keep, file), seen.whole); out.push({ size, file }); }
+    }
+  } finally { git(f.repo, "worktree", "remove", "--force", folder); }
+  return out;
 }
 
 // Made up for the demo, and the reports say so. The addresses are for examples only.

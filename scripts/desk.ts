@@ -14,6 +14,7 @@ import { Store } from "../server/core/store.ts";
 import type { TicketRow } from "../server/core/types.ts";
 import { PlatformMcp } from "../server/mcp/server.ts";
 import { canTakePictures, takePictures } from "../server/project/pictures.ts";
+import { tryPage } from "../server/project/trying.ts";
 import { createSample } from "./sample.ts";
 
 const base = join(homedir(), ".jech", "trial"); mkdirSync(base, { recursive: true });
@@ -22,7 +23,7 @@ const sh = (cmd: string, cwd = repo) => { const r = spawnSync("bash", ["-c", cmd
 if (from) { if (!sh(`git clone -q -b main '${from}' '${repo}'`, dir).ok) throw new Error("could not copy that project"); } else createSample(repo);
 const store = new Store(join(dir, "db.sqlite")), mcp = new PlatformMcp<any>(Floor.tools()); await mcp.listen(); mkdirSync(join(dir, "work"));
 const row = store.addFloor({ name: "notes-web", repo, main_branch: "main", test_command: "npm test", setup_command: "", model: process.env.JECH_MODEL ?? "sonnet", kind: "webapp" });
-const office = new Office(store), floor = await Floor.open(row, { store, office, engine: claudeEngine, mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed: true, pictures: { take: takePictures, ready: canTakePictures, keep: join(dir, "pictures") } });
+const office = new Office(store), floor = await Floor.open(row, { store, office, engine: claudeEngine, mcp, runCommand: runSandboxed, workRoot: join(dir, "work"), sandboxed: true, pictures: { take: takePictures, try: tryPage, ready: canTakePictures, keep: join(dir, "pictures") } });
 canTakePictures(true);
 const asks: [TicketRow["kind"], string, TicketRow["status"][]][] = [
   ["fix", "The page title should say \"My notes\" instead of \"Notes\", in Spanish too", ["done"]],

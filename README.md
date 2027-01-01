@@ -82,9 +82,17 @@ Employees belong to the company and can work on several floors, with separate no
 
 A **project brief** says what the project is for. Morgan can draft it and you approve it. Everyone works from it, and the alignment lead checks against it.
 
-## Seeing the page
+## Seeing and trying the page
 
-When a change can be seen, a hidden browser without internet takes pictures of the page on a desktop and a phone size. Builders can look at their work, the reviewer and advisers get the pictures, and you see before and after when you approve. The settings page installs that browser with one click (about 120 MB in `~/.jech/browser`, no administrator rights). You can turn pictures off.
+When a change can be seen, a hidden browser without internet takes pictures of the page on a desktop and a phone size. Builders can look at their work, the reviewer and advisers get the pictures, and you see before and after when you approve. The settings page installs that browser with one click (about 120 MB in `~/.jech/browser`, no administrator rights). You can turn all of this off.
+
+A page can look fine while it is empty and still be no joy to use. So the team also uses it:
+
+- Everyone who builds or reviews can **try the page** like a person: type, press, choose, drag and reload, on a phone or a desktop. They get back what happened, what is on each screen, what the page reported, and pictures.
+- A reviewer has to try a changed page before approving it, or say why that would not help.
+- Before a mission ends, the reviewer uses the whole page **as a first visitor**, with made-up content, and says what gets in the way. The manager can plan one more milestone for it, and you see it on the merge card, with pictures of the page in use.
+
+The page runs without internet, and nothing it saves while it is tried ends up in your project.
 
 ## Goals, missions and Autopilot
 

@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentEngine, AgentEvent, AgentSession, AgentStart } from "../agents/engine.ts";
 import type { PlatformMcp, Tool } from "../mcp/server.ts";
 import { detect } from "../project/folders.ts";
 import { isVisible, pagesOf, type Picture, type Shooter } from "../project/pictures.ts";
+import { DOINGS, MOST_STEPS, readSteps, stepText, trialText, type Trier } from "../project/trying.ts";
 import { Repo } from "./git.ts";
 import { sourceProblem } from "./kinds.ts";
 import { Stopped, type Office } from "./office.ts";
@@ -24,6 +25,8 @@ const MAX_NOTES = 2500;
 const OFFLINE_TRIES = 60;
 /** How often a builder may look at the page during one task. */
 const LOOKS = 4;
+/** How often someone may try the page in one go. */
+const TRIALS = 6;
 /** Lessons in a floor's handbook. Everyone reads all of them before every task, so it stays short. */
 const MAX_LESSONS = 15;
 const LESSON_LENGTH = 240;
@@ -39,6 +42,8 @@ export interface Caller extends Running {
   goalId: number | null;
   /** Set for interns: the ticket they work on. */
   ticketId: number | null;
+  /** Whether they must try the page before they may approve, or are there only to visit it, and how often they tried it. */
+  page: { must: boolean; visit: boolean; tries: number; reminded: boolean };
   /** Set by the tools during a run. */
   outcome: { finished?: string; reported?: string; unchanged?: boolean; tooBig?: { why: string; goal: string }; lessons?: number; review?: { approved: boolean; notes: string }; planned?: boolean;
     advice?: { summary: string; findings: Finding[] }; help?: Help; brief?: string; learned?: string;
@@ -51,22 +56,24 @@ export interface FloorDeps {
   workRoot: string;
   /** Whether Claude Code can sandbox shell commands here. */
   sandboxed: boolean;
-  /** Takes pictures of pages, and the folder where the owner's copies are kept. */
-  pictures?: { take: Shooter; ready(): boolean; keep: string };
+  /** Takes pictures of pages, uses them like a person, and the folder where the owner's copies are kept. */
+  pictures?: { take: Shooter; try?: Trier; ready(): boolean; keep: string };
   stuckAfterMs?: number;
   firstQuestionMs?: number;
   offlineWaitMs?: number;
 }
 /** A page before and after some work. The files are in the owner's picture folder. */
 export interface Seen { page: string; size: Picture["size"]; before: string | null; after: string }
+/** The page with content on it, as the reviewer left it. */
+export interface Tried { size: Picture["size"]; file: string }
 
 interface Contract { title: string; brief: string; why: string }
 /** An extra power the manager has during one turn: handing over a failing task, adding tasks, or suggesting lessons. */
 type Extra = "help" | "more" | "lessons" | null;
 /** Who does a turn. Interns bring their own signal and agents, see quick.ts. */
-interface Who { role: Role; name: string; folder: string; taskId: number | null; goalId: number | null; ticketId?: number; scope?: Scope }
+interface Who { role: Role; name: string; folder: string; taskId: number | null; goalId: number | null; ticketId?: number; scope?: Scope; page?: "must" | "visit" }
 type Help = { to: string } | { contractor: Contract };
-type Named = { name: string; title: string; advice: Advice };
+type Named = { name: string; title: string; advice: roles.Opinion };
 /** Cards from the quick desk, which has nothing to do with the current goal. */
 const DESK: ApprovalRow["kind"][] = ["quick", "handover"];
 
@@ -446,6 +453,14 @@ export class Floor {
         run: (i, c, gone) => c.floor.installPackages(c, i, gone) },
       { name: "see_page", description: "Take pictures of the page as it looks now, on a desktop and a phone. You get files to open with Read.", allowed: (c) => c.role === "builder" && c.floor.canSee,
         inputSchema: object({ page: text("Which page, e.g. about.html. Leave out for the front page") }, ["page"]), run: (i, c) => c.floor.seePage(c, String(i.page ?? "").trim()) },
+      { name: "try_page", description: `Use the page like a person, on a phone or a desktop. Every call starts on a fresh, empty page, so give all steps in one go, at most ${MOST_STEPS}. It stops at the first step that cannot be done. You get what happened, what is on each screen in words, and pictures to open with Read.`,
+        allowed: (c) => c.floor.canTry && (c.role === "builder" || c.role === "reviewer" || c.role === "adviser" && c.ticketId === null),
+        inputSchema: object({ size: { type: "string", enum: ["phone", "desktop"] }, page: text("Which page, e.g. about.html. Leave out for the front page"),
+          steps: { type: "array", items: object({ do: { type: "string", enum: [...DOINGS] }, on: text("The name people see on the button, box or text, e.g. Add note. Needed for type, click, choose and drag"),
+            text: text("type: what to type, replacing what is there. choose: the option. key: such as Enter, Ctrl+Z or ArrowLeft. scroll: up, top or bottom instead of down"), enter: { type: "boolean", description: "type: press Enter afterwards" },
+            nth: { type: "number", description: "Which one, if several have this name. 1 is the first" }, to: text("drag: where to"), times: { type: "number", description: "key: how often" }, ms: { type: "number", description: "wait: how long, at most 5000" },
+            answer: text("What to answer if the page asks something, such as no. Otherwise it is yes") }, ["on", "text", "enter", "nth", "to", "times", "ms", "answer"]) } }, ["page", "steps"]),
+        run: (i, c) => c.floor.tryIt(c, i) },
       { name: "report_done", description: "Say your task is complete so it can be tested and reviewed.", allowed: (c) => c.role === "builder",
         inputSchema: object({ summary: text("What changed and what the next builder should know"), learned: text("One lasting fact about this project worth remembering, if there is one"),
           remaining: text("Work outside your task that the goal still needs, if you found any"),
@@ -472,7 +487,7 @@ export class Floor {
         run: (i, c) => c.floor.investigate(c, String(i.title ?? ""), String(i.question ?? "")) },
       { name: "propose_brief", description: "Send the owner your draft of the project brief.", allowed: (c) => c.role === "manager" && c.goalId === null && c.floor.extra !== "lessons",
         inputSchema: object({ text: text("The brief") }), run: (i, c) => { c.outcome.brief = String(i.text ?? "").trim().slice(0, 4000); if (!c.outcome.brief) throw new Error("the brief is empty"); return "Received. End your turn."; } },
-      { name: "give_advice", description: "Give your opinion. Call it once.", allowed: (c) => c.role === "adviser" && c.ticketId === null,
+      { name: "give_advice", description: "Give your opinion. Call it once.", allowed: (c) => c.role === "adviser" && c.ticketId === null || c.page.visit,
         inputSchema: object({ summary: text("Your overall view, in one to three sentences"), findings: { type: "array", items: object({ level: { type: "string", enum: ["high", "medium", "low"] }, what: text("What is wrong, why it matters and the fix"), where: text("File, and line if useful") }) },
           learned: text("One lasting fact about this project worth remembering, if there is one") }, ["learned"]),
         run: (i, c) => {
@@ -483,9 +498,12 @@ export class Floor {
           c.outcome.learned = String(i.learned ?? "").trim();
           return "Received. End your turn.";
         } },
-      { name: "review", description: "Give your decision on the change.", allowed: (c) => c.role === "reviewer",
+      { name: "review", description: "Give your decision on the change.", allowed: (c) => c.role === "reviewer" && !c.page.visit,
         inputSchema: object({ approved: { type: "boolean" }, notes: text("What must change, or why it is good") }),
-        run: (i, c) => { c.outcome.review = { approved: i.approved === true, notes: String(i.notes ?? "") }; return "Received. End your turn."; } },
+        run: (i, c) => {
+          if (i.approved === true && c.page.must && !c.page.tries && !c.page.reminded) { c.page.reminded = true; throw new Error("You have not tried the page yet, only read about it. Call try_page first, with the kind of things its users would enter, and then decide. If trying it cannot tell you anything about this change, call review again and say why in your notes."); }
+          c.outcome.review = { approved: i.approved === true, notes: String(i.notes ?? "") }; return "Received. End your turn.";
+        } },
     ];
   }
 
@@ -686,7 +704,7 @@ export class Floor {
     while (lines.join("\n").length > MAX_NOTES) lines.shift();
     this.store.setNotes(e.id, this.id, lines.join("\n"));
   }
-  private named(list: Advice[]): Named[] {
+  private named(list: Advice[]): (Named & { advice: Advice })[] {
     return list.filter((a) => a.status === "done").map((advice) => { const e = this.store.employee(advice.employee_id); return { name: e.name, title: e.title, advice }; });
   }
   /** What an approval card shows: the latest word from each adviser. */
@@ -876,7 +894,7 @@ export class Floor {
         tools: ["Read", "Glob", "Grep", ...(builder ? ["Edit", "Write", ...(this.hasShell ? ["NotebookEdit", "Bash"] : [])] : []), ...(web ? ["WebFetch", ...(builder ? ["WebSearch"] : [])] : [])],
         settings: this.claudeSettings(),
       },
-      caller: (base) => ({ ...base, role: who.role, name: who.name, folder: who.folder, taskId: who.taskId, goalId: who.goalId, ticketId: who.ticketId ?? null, floor: this, outcome: {} }),
+      caller: (base) => ({ ...base, role: who.role, name: who.name, folder: who.folder, taskId: who.taskId, goalId: who.goalId, ticketId: who.ticketId ?? null, floor: this, page: { must: who.page === "must", visit: who.page === "visit", tries: 0, reminded: false }, outcome: {} }),
       reported: (c) => Object.keys(c.outcome).length > 0,
       allowedTools: (c) => Floor.tools().filter((t) => t.name !== "approve" && t.allowed!(c)).map((t) => `mcp__jech__${t.name}`),
       onSession,
@@ -1219,6 +1237,7 @@ export class Floor {
   // ---- Seeing the page ----
 
   private get canSee(): boolean { return this.hasShell && !!this.store.setting("pictures.take", this.id) && !!this.deps.pictures?.ready(); }
+  private get canTry(): boolean { return this.canSee && !!this.deps.pictures?.try; }
   private async shoot(folder: string, pages: string[], signal = this.abort.signal): Promise<{ pictures: Picture[]; problem: string; errors?: string[] }> {
     const start = this.row.start_command;
     if (!start && !pages.length) return { pictures: [], problem: "" };
@@ -1228,15 +1247,15 @@ export class Floor {
   }
   /** Save pictures inside a work folder, where agents can open them. They are never part of the change. */
   private putPictures(folder: string, sub: string, pictures: Picture[]): string[] {
+    return this.putFiles(folder, sub, pictures.flatMap((p) => (p.parts ?? [p.png]).map((png, i) => ({ name: `${p.size}-${p.page.replace(/[^\w.-]+/g, "-")}${p.parts ? `-part-${i + 1}` : ""}`, png }))));
+  }
+  private putFiles(folder: string, sub: string, files: { name: string; png: Buffer }[]): string[] {
     const top = join(folder, ".jech"), dir = join(top, sub);
-    // Whatever was there first goes away, so this cannot be led to write somewhere else.
-    rmSync(top, { recursive: true, force: true });
+    // Whatever was planted there goes away, so this cannot be led to write somewhere else.
+    if (!lstatSync(top, { throwIfNoEntry: false })?.isDirectory()) rmSync(top, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    return pictures.flatMap((p) => (p.parts ?? [p.png]).map((png, i) => {
-      const file = join(dir, `${p.size}-${p.page.replace(/[^\w.-]+/g, "-")}${p.parts ? `-part-${i + 1}` : ""}.png`);
-      writeFileSync(file, png, { flag: "wx" });
-      return file;
-    }));
+    return files.map(({ name, png }) => { const file = join(dir, `${name}.png`); writeFileSync(file, png, { flag: "wx" }); return file; });
   }
   private lookAtTask(id: number, name: string, folder: string): Promise<string> { return this.lookAt(folder, this.repo.work, this.branch(this.store.task(id)), name, id); }
   /** Pictures of what a branch changed, for whoever reviews it. */
@@ -1266,6 +1285,35 @@ export class Floor {
     if (!pictures.length) return problem ? `No picture could be taken:\n${problem}` : "This project has no page to look at yet.";
     return roles.pictureText(this.putPictures(c.folder, "look", pictures), errors).trim();
   }
+  /** Someone uses the page like a person would. Nothing it saves stays. */
+  private async tryIt(c: Caller, input: any): Promise<string> {
+    if (c.page.tries >= TRIALS) throw new Error(`you have tried the page ${TRIALS} times already; decide with what you know`);
+    const steps = readSteps(input.steps ?? []), size = input.size === "desktop" ? "desktop" : "phone", page = String(input.page ?? "").trim().replace(/^\/+/, ""), start = this.row.start_command;
+    if (page && (!/^[\w./ -]+$/.test(page) || page.split("/").includes("..") || !start && !existsSync(join(c.folder, page)))) throw new Error(`there is no page called "${page}"`);
+    const n = ++c.page.tries, signal = this.abort.signal;
+    this.show(c.name, c.role === "builder" ? "running" : "reviewing", `Trying the page on a ${size}`);
+    const trial = await c.away(() => this.deps.pictures!.try!(c.folder, { gitDir: this.repo.gitDir, startCommand: start, page, size, steps, signal, run: this.deps.runCommand }));
+    if (signal.aborted) throw new Stopped();
+    const whole = trial.parts.length ? trial.parts.map((png, i) => ({ name: `whole-part-${i + 1}`, png })) : trial.whole ? [{ name: "whole", png: trial.whole }] : trial.pictures.filter((p) => p.name === "end");
+    const files = this.putFiles(c.folder, `try-${n}`, [...trial.pictures.filter((p) => p.name !== "end"), ...whole]);
+    const failed = trial.steps.findIndex((s) => !s.ok), errors = trial.errors.length;
+    this.log(c.name, "tried the page", trial.problem ? `It did not open. ${trial.problem.slice(0, 500)}` : `On a ${size}: ${steps.slice(0, trial.steps.length).map(stepText).join(", ").slice(0, 900) || "a first look"}.${failed >= 0 ? ` Step ${failed + 1} could not be done: ${trial.steps[failed]!.note.slice(0, 200)}.` : ""}${errors ? ` The page reported ${errors === 1 ? "an error" : "errors"}: ${trial.errors.join("; ").slice(0, 400)}` : ""}`, c.taskId);
+    // The owner sees the page with something on it, not only empty.
+    if (c.role === "reviewer" && c.goalId !== null && trial.whole && steps.length > 2 && failed < 0) {
+      const keep = join(this.deps.pictures!.keep, `floor-${this.id}`);
+      mkdirSync(keep, { recursive: true });
+      writeFileSync(join(keep, `${c.goalId}-tried-${size}-page.png`), trial.whole);
+    }
+    return trialText(steps, trial, files);
+  }
+  /** The newest pictures of the page in use, since a goal began. */
+  private triedSince(goalId: number): Tried[] {
+    const keep = this.deps.pictures && join(this.deps.pictures.keep, `floor-${this.id}`);
+    if (!keep || !existsSync(keep)) return [];
+    const all = readdirSync(keep).filter((n) => /^\d+-tried-/.test(n) && parseInt(n, 10) >= goalId).sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+    return (["phone", "desktop"] as const).flatMap((size) => { const file = all.find((n) => n.includes(`-tried-${size}-`)); return file ? [{ size, file }] : []; });
+  }
+
   /** Pictures for the owner's merge card: the page on main, and with the finished work. */
   private async beforeAndAfter(goalId: number): Promise<Seen[]> {
     if (!this.canSee) return [];
@@ -1299,14 +1347,14 @@ export class Floor {
   private review(id: number, folder: string, diff: string, changes: Awaited<ReturnType<Repo["testChanges"]>>, advice: Named[], pictures: string): Promise<{ approved: boolean; notes: string }> {
     const work = this.reviewLine.then(async () => {
       const task = this.store.task(id);
-      return this.judge({ role: "reviewer", name: this.crew.reviewer, folder, taskId: id, goalId: task.goal_id }, roles.reviewPrompt(task, diff, changes, advice, this.checked, pictures));
+      return this.judge({ role: "reviewer", name: this.crew.reviewer, folder, taskId: id, goalId: task.goal_id, ...(pictures && this.canTry ? { page: "must" } : {}) }, roles.reviewPrompt(task, diff, changes, advice, this.checked, pictures));
     });
     this.reviewLine = work.catch(() => {});
     return work;
   }
   /** Ask the reviewer for a decision. No decision counts as no. */
   private async judge(who: Who, prompt: string): Promise<{ approved: boolean; notes: string }> {
-    const instructions = roles.reviewerInstructions(this.row, this.choice("review.style"));
+    const instructions = roles.reviewerInstructions(this.row, this.choice("review.style"), this.canTry);
     try {
       let session: string | undefined;
       let run = await this.turn(who, { prompt, instructions }, (s) => { session = s; }, "reviewing", URGENCY.reviewing);
@@ -1349,6 +1397,7 @@ export class Floor {
       await this.repo.addWorktree(folder, null, this.repo.work);
       try {
         const changed = this.canSee ? await this.repo.changedFiles(this.repo.main, this.repo.work) : [];
+        if (isVisible(changed) && this.row.setup_command) await this.command(this.row.setup_command, folder, true);
         const shot = isVisible(changed) ? await this.shoot(folder, pagesOf(folder, changed)) : null;
         await this.adviceAt("milestone", goalId, folder, roles.milestoneAdvicePrompt(goal, tasks, mission) + (shot ? roles.pictureText(this.putPictures(folder, "review", shot.pictures), shot.errors) : ""));
       }
@@ -1376,7 +1425,7 @@ export class Floor {
     if (this.store.goal(goalId).status !== "running") return;
     this.store.updateGoal(goalId, { status: "awaiting_merge" });
     this.store.addApproval({ floor_id: this.id, goal_id: goalId, kind: "merge", actor: this.crew.manager, payload: {
-      stat, pictures, checked: this.row.test_command ? "tests" : this.row.checks === "tests" ? "review" : this.row.checks, advice: this.adviceFor((a) => a.goal_id === goalId, tasks), skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
+      stat, pictures, tried: this.triedSince(goalId), checked: this.row.test_command ? "tests" : this.row.checks === "tests" ? "review" : this.row.checks, advice: this.adviceFor((a) => a.goal_id === goalId, tasks), skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
       testChanges: [...new Set(tasks.map((t) => t.test_changes).filter(Boolean).flatMap((c) => c.split(", ")))].join(", "),
     } });
     this.log(this.crew.manager, "ready", "The goal is finished and waiting for your approval.");
@@ -1468,7 +1517,7 @@ export class Floor {
         await floor.reviewLine;
         if (scope.signal.aborted) throw new Stopped();
         const t = w.ticket;
-        return floor.judge(who({ ...w, name: floor.crew.reviewer }, "reviewer", scope), roles.reviewPrompt({ title: "A quick fix", description: t.text, done_when: "What the owner asked for is done, and nothing else changed.", summary: t.result, attempts: t.attempts, feedback: t.feedback }, diff, changes, [], floor.checked, pictures));
+        return floor.judge({ ...who({ ...w, name: floor.crew.reviewer }, "reviewer", scope), ...(pictures && floor.canTry ? { page: "must" } : {}) }, roles.reviewPrompt({ title: "A quick fix", description: t.text, done_when: "What the owner asked for is done, and nothing else changed.", summary: t.result, attempts: t.attempts, feedback: t.feedback }, diff, changes, [], floor.checked, pictures));
       },
     });
   }
@@ -1612,6 +1661,7 @@ export class Floor {
     const folder = this.folder(`goal-${last.id}-check`);
     try {
       await this.repo.addWorktree(folder, null, this.repo.work);
+      await this.firstVisit(mission, last.id, folder);
       await this.adviceAt("finish", last.id, folder, roles.finishAdvicePrompt(mission));
       const missing = await this.finishProblem(mission, last.id, folder, "Nobody has said so. The mission has no more room for work, so check from scratch.");
       return await this.endMission(mission.id, missing ? `${reason} The finish condition is not fully met: ${missing.slice(0, 1200)}` : `The finish condition is met, and ${this.crew.reviewer} checked it. ${reason}`, !missing);
@@ -1626,7 +1676,7 @@ export class Floor {
     const mission = this.store.mission(this.store.goal(goalId).mission_id!);
     const folder = this.folder(`goal-${goalId}-manager`);
     this.log(this.crew.manager, "says finished", evidence);
-    const advice = (await this.adviceAt("finish", goalId, folder, roles.finishAdvicePrompt(mission))).filter((a) => a.advice.findings.some((f) => f.level !== "low"));
+    const advice = [...await this.firstVisit(mission, goalId, folder), ...await this.adviceAt("finish", goalId, folder, roles.finishAdvicePrompt(mission))].filter((a) => a.advice.findings.some((f) => f.level !== "low"));
     if (advice.length && this.tasksLeft(mission) > 0) return this.plan(goalId, roles.beforeFinishPrompt(advice));
     const missing = await this.finishProblem(mission, goalId, folder, evidence);
     if (!missing) {
@@ -1640,6 +1690,41 @@ export class Floor {
       return this.endMission(mission.id, `The team thinks it is finished, but the check keeps failing. ${missing.slice(0, 800)}`, false);
     }
     return this.plan(goalId, roles.notFinishedPrompt(missing));
+  }
+
+  /**
+   * Once before a mission ends, the reviewer uses the whole page as someone
+   * new. Every task can be right while the page as a whole is no joy to use.
+   */
+  private async firstVisit(mission: MissionRow, goalId: number, folder: string): Promise<Named[]> {
+    const key = `visit.${mission.id}`, name = this.crew.reviewer;
+    if (!this.canTry || this.store.meta(key) || !this.row.start_command && !pagesOf(folder).length) return [];
+    // Without Autopilot, earlier milestones are in main already.
+    if (mission.mode === "autopilot" && !isVisible(await this.repo.changedFiles(this.repo.main, this.repo.work))) return [];
+    for (;;) try {
+      if (this.row.setup_command) await this.command(this.row.setup_command, folder, true);
+      const who: Who = { role: "reviewer", name, folder, taskId: null, goalId, page: "visit" }, instructions = roles.visitorInstructions(this.row);
+      let session: string | undefined;
+      let run = await this.turn(who, { prompt: roles.visitPrompt(mission), instructions }, (s) => { session = s; }, "reviewing", URGENCY.reviewing);
+      if (!run.outcome.advice) run = await this.turn(who, { prompt: "Call give_advice now with what you found.", instructions, resume: session }, () => {}, "reviewing", URGENCY.reviewing);
+      const view = run.outcome.advice;
+      if (!view) return [];
+      this.store.meta(key, JSON.stringify({ ...view, at: Date.now() }));
+      this.log(name, "advised", `As a first visitor: ${roles.adviceText(view)}`);
+      return [{ name, title: "after using the page as a first visitor", advice: view }];
+    } catch (err) {
+      if (err instanceof UsageLimit) { await this.deps.office.untilUsageReturns(this.abort.signal); continue; }
+      if (err instanceof Stopped) throw err;
+      this.log("Platform", "problem", `${name} could not visit the page: ${err instanceof Error ? err.message : err}`);
+      return [];
+    } finally { this.show(name, "idle", "", null); }
+  }
+  /** The same for the owner's card. Work finished since may have settled it. */
+  private visitFor(missionId: number, tasks: TaskRow[]) {
+    const kept = this.store.meta(`visit.${missionId}`);
+    if (!kept) return [];
+    const { summary, findings, at } = JSON.parse(kept) as roles.Opinion & { at: number };
+    return [{ who: this.crew.reviewer, title: "as a first visitor", summary, findings, later: tasks.filter((t) => t.status === "done" && (t.done_at ?? 0) > at).length }];
   }
 
   /** What stands between a mission and its finish condition, or null. */
@@ -1671,7 +1756,7 @@ export class Floor {
     this.store.updateMission(id, { status: "awaiting_merge", report });
     this.lookBack(mission.text);
     this.store.addApproval({ floor_id: this.id, goal_id: banked.at(-1)!.id, kind: "merge", actor: this.crew.manager, payload: {
-      mission: true, report, finished, advice: this.adviceFor((a) => a.mission_id === id, tasks), milestones: banked.map((g) => g.text), stat, pictures, checked: this.row.checks,
+      mission: true, report, finished, advice: [...this.visitFor(id, tasks), ...this.adviceFor((a) => a.mission_id === id, tasks)], milestones: banked.map((g) => g.text), stat, pictures, tried: this.triedSince(goals[0]!.id), checked: this.row.checks,
       skipped: tasks.filter((t) => t.status === "cancelled").map((t) => t.title),
       refused: this.store.countEvents(this.id, "refused", mission.created_at),
       testChanges: [...new Set(tasks.map((t) => t.test_changes).filter(Boolean).flatMap((c) => c.split(", ")))].join(", "),

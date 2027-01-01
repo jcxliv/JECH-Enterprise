@@ -30,6 +30,19 @@ export function Pictures({ floor, card, list }: { floor: number; /** A new card 
   );
 }
 
+/** The page with things on it, as the reviewer left it. A page is often fine while it is empty. */
+export function InUse({ floor, card, who, list }: { floor: number; card: number; who: string; list: { size: Seen["size"]; file: string }[] }) {
+  const [gone, setGone] = useState<string[]>([]), here = list.filter((x) => !gone.includes(x.file));
+  if (!here.length) return null;
+  return (
+    <section className="seen" aria-label="In use">
+      <h4><Emblem id="camera" /> In use</h4>
+      <p>{who} used the page with made-up content. This is how it looked afterwards.</p>
+      <div className="seen-used">{here.map(({ size, file }) => { const src = `/api/pictures/${file}?floor=${floor}&card=${card}`; return <figure key={file} className={`is-${size}`}><figcaption>{sizes[size]}</figcaption><a href={src} target="_blank" rel="noreferrer" aria-label={`Open the whole picture: the page in use, ${sizes[size].toLowerCase()} size`}><img src={src} alt={`The page in use, ${sizes[size].toLowerCase()} size`} onError={() => setGone((g) => [...g, file])} /></a></figure>; })}</div>
+    </section>
+  );
+}
+
 function Shot({ from, s, t, small }: { from: string; s: Seen; t: "before" | "after"; /** Only the top of a long page fits. */ small?: boolean }) {
   const [gone, setGone] = useState(false), [more, setMore] = useState(false), name = s[t]!;
   useEffect(() => setGone(false), [name]);
